@@ -1,0 +1,1 @@
+{ "name": "onyx-orbit", "version": "0.6.0", "private": true, "engines": { "node": ">=18.15" }, "scripts": { "start": "node server.js", "user": "node make-user.js", "test": "node test/e2e.js" } }
