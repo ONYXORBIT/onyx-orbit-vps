@@ -4,7 +4,7 @@
 
 # Onyx Orbit (VPS)
 
-لوحة تحكم للسيرفرات والبوتات، كل سيرفر معزول في Docker.
+A control panel for servers and bots, with every server isolated in Docker.
 
 ![version](https://img.shields.io/badge/version-0.6.0-blue) ![node](https://img.shields.io/badge/node-%3E%3D18.15-green)
 
@@ -12,77 +12,80 @@
 
 </div>
 
-## المتطلبات
+## Requirements
 
-- Ubuntu 24.04 وصلاحية root
-- دومين موجه لـ IP السيرفر
-- البورتين 80 و 443 مفتوحين
+- Ubuntu 24.04 with root access
+- A domain pointing to your server's IP
+- Ports 80 and 443 open
 
-## التثبيت
+## Installation
 
 ```bash
-git clone https://github.com/USERNAME/onyx-orbit-vps.git
+git clone https://github.com/ONYXORBIT/onyx-orbit-vps.git
 cd onyx-orbit-vps
 sudo bash install.sh
 ```
 
-السكربت هيسألك على الدومين، وينزّل Docker و Node.js و Caddy، ويخليك تعمل حساب الأدمن. بعدها افتح `https://your-domain`.
+The script asks for your domain, installs Docker, Node.js and Caddy, and creates your admin account. Then open `https://your-domain`.
 
-> `install.sh` بيستبدل `/etc/caddy/Caddyfile` (وبيسيب نسخة `Caddyfile.before-orbit`). لو عندك مواقع تانية على نفس السيرفر راجعه.
+> [!NOTE]
+> `install.sh` replaces `/etc/caddy/Caddyfile` and keeps a copy as `Caddyfile.before-orbit`. If you host other sites on the same server, check it afterwards.
 
-### التحديث
+## Updating
 
 ```bash
-git clone https://github.com/USERNAME/onyx-orbit-vps.git onyx-new
+git clone https://github.com/ONYXORBIT/onyx-orbit-vps.git onyx-new
 sudo bash onyx-new/update.sh
 ```
 
-بيحفظ نسخة في `/opt/onyx-orbit-backups` ولو النسخة الجديدة ما قامتش بيرجع القديمة.
+The current version is backed up to `/opt/onyx-orbit-backups`. If the new version does not start, the update is rolled back.
 
-## أول استخدام
+## Getting started
 
-1. ادخل بحساب الأدمن اللي عملته.
-2. فعّل 2FA من صفحة Security.
-3. من `/admin` اعمل سيرفر جديد واختار القالب.
-4. ارفع ملفاتك من Files، وبعدين دوس Start من Console.
+1. Sign in with your admin account.
+2. Turn on 2FA from the **Security** page.
+3. Go to `/admin`, create a server and pick a template.
+4. Upload your files in **Files**, then press **Start** in **Console**.
 
-## صور
+## Screenshots
 
-### تسجيل الدخول
-![تسجيل الدخول](docs/login.png)
+### Sign in
+![Sign in](docs/login.png)
 
-### السيرفرات
-![السيرفرات](docs/dashboard.png)
+### Servers
+![Servers](docs/dashboard.png)
 
-### الكونسول
-![الكونسول](docs/console.png)
+### Console
+![Console](docs/console.png)
 
-### مدير الملفات
-![مدير الملفات](docs/files.png)
+### File manager
+![File manager](docs/files.png)
 
-### لوحة الأدمن
-![لوحة الأدمن](docs/admin.png)
+### Admin dashboard
+![Admin dashboard](docs/admin.png)
 
-## نسيت الباسورد أو ضاع موبايل الـ 2FA
+## Lost password or 2FA device
 
-`cd /opt/onyx-orbit && sudo node make-user.js`
+```bash
+cd /opt/onyx-orbit && sudo node make-user.js
+```
 
-## حدود مهمة
+## Limitations
 
-- مفيش حد لمساحة القرص لكل سيرفر.
-- السيرفرات عندها إنترنت، فاقفل وصولها لـ `169.254.169.254`.
-- بورتات Docker بتتخطى `ufw`.
-- البيانات ملفات JSON، مناسبة لعدد صغير. خد نسخة من فولدر `data` بره السيرفر.
-- صلاحية `users` بتسمح بتغيير باسورد المستخدمين العاديين.
+- Disk space per server is not strictly capped.
+- Servers have internet access, so block them from `169.254.169.254` on cloud providers.
+- Docker-published ports bypass `ufw`.
+- Data is stored in JSON files, which suits a small number of users. Back up the `data` folder off the server.
+- Anyone with the `users` permission can change regular users' passwords.
 
-## الاختبارات
+## Tests
 
 ```bash
 docker build -t orbit-tools tools && docker pull node:22-alpine
 sudo npm test
 ```
 
-## المساعدة والدعم
+## Support
 
-- لقيت مشكلة أو عندك اقتراح؟ افتح [Issue](../../issues).
-- عجبك المشروع؟ اضغط ⭐ فوق.
+- Found a bug or have an idea? Open an [issue](../../issues).
+- Like the project? Give it a ⭐.
