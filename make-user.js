@@ -6,7 +6,11 @@ const auth = require('./lib/auth');
   const lines = rl[Symbol.asyncIterator]();
   const ask = async (q) => { process.stdout.write(q); return ((await lines.next()).value || '').trim(); };
   const email = (await ask('Email: ')).toLowerCase();
-  const password = await ask('Password (8+ characters): ');
+  const echo = (on) => process.stdin.isTTY && require('child_process').spawnSync('stty', [on ? 'echo' : '-echo'], { stdio: 'inherit' });
+  process.on('SIGINT', () => { echo(true); process.exit(130); });
+  const secret = async (q) => { echo(false); const v = await ask(q); echo(true); process.stdout.write('\n'); return v; };
+  const password = await secret('Password (10+ characters, letters and numbers): ');
+  if (process.stdin.isTTY && password !== await secret('Repeat password: ')) { rl.close(); return console.log('Passwords do not match.'); }
   const admin = /^y(es)?$/i.test(await ask('Admin? (yes/no): '));
   const exists = load('users').some((u) => u.email === email);
   const reset = exists && /^y(es)?$/i.test(await ask('This email exists. Reset password and turn off 2FA? (yes/no): '));

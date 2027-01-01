@@ -2,6 +2,8 @@ const { spawn, execFileSync } = require('child_process');
 const fs = require('fs'), path = require('path'), os = require('os'), http = require('http');
 const ROOT = path.join(__dirname, '..');
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-test-'));
+process.env.ORBIT_DATA = DATA;
+const db = require('../db');
 fs.chmodSync(DATA, 0o711);
 const PORT = 3999, URL_ = 'http://127.0.0.1:' + PORT;
 const env = { ...process.env, ORBIT_DATA: DATA, PORT: String(PORT), ORBIT_TICK: '1500' };
@@ -46,13 +48,13 @@ const startPanel = async () => {
 };
 
 async function main() {
-  mkuser('admin@test.io', 'password123', true);
-  mkuser('bob@test.io', 'password123', false);
-  mkuser('eve@test.io', 'password123', false);
+  mkuser('admin@test.io', 'Orbit-test-7421', true);
+  mkuser('bob@test.io', 'Orbit-test-7421', false);
+  mkuser('eve@test.io', 'Orbit-test-7421', false);
   await startPanel();
-  const admin = await login('admin@test.io', 'password123');
-  const bob = await login('bob@test.io', 'password123');
-  const eve = await login('eve@test.io', 'password123');
+  const admin = await login('admin@test.io', 'Orbit-test-7421');
+  const bob = await login('bob@test.io', 'Orbit-test-7421');
+  const eve = await login('eve@test.io', 'Orbit-test-7421');
   check('login works', admin.status === 200 && bob.status === 200);
   check('wrong password rejected', (await login('admin@test.io', 'nope-nope')).status === 401);
   check('no session rejected', (await a(null, 'me')).status === 401);
@@ -154,8 +156,7 @@ async function main() {
   check('removed subuser loses access', (await a(eve, 'files.list', { id })).status === 404);
 
   await ok(bob, 'schedules.add', { id, name: 'cmd', action: 'command', command: 'from-schedule', type: 'every', minutes: 1 });
-  const file = path.join(DATA, 'schedules.json');
-  const tasks = JSON.parse(fs.readFileSync(file)); tasks[0].last = 0; fs.writeFileSync(file, JSON.stringify(tasks));
+  db.update('schedules', (t) => { t[0].last = 0; });
   await ok(bob, 'power', { id, action: 'start' });
   check('schedule runs', await until(async () => docker('logs', 'orbit-' + id).includes('You typed: from-schedule')));
 
@@ -179,27 +180,27 @@ async function main() {
 
   const { key } = await ok(bob, 'keys.add', { name: 'ci' });
   check('api key works', (await a({ key }, 'status', { id })).status === 200);
-  check('api key cannot change security', (await a({ key }, 'password', { current: 'password123', password: 'newpassword1' })).status === 403);
+  check('api key cannot change security', (await a({ key }, 'password', { current: 'Orbit-test-7421', password: 'newpassword1' })).status === 403);
   check('api key has no admin rights', (await a({ key }, 'admin.users')).status === 403);
   const { key: adminKey } = await ok(admin, 'keys.add', { name: 'x' });
   check('admin api key cannot use admin actions', (await a({ key: adminKey }, 'admin.users')).status === 403);
-  check('api key stored hashed', !fs.readFileSync(path.join(DATA, 'apikeys.json'), 'utf8').includes(key));
+  check('api key stored hashed', !JSON.stringify(db.load('apikeys')).includes(key));
 
   const auth = (() => { process.env.ORBIT_DATA = DATA; return require('../lib/auth'); })();
-  const { secret } = await ok(eve, '2fa.start', { password: 'password123' });
+  const { secret } = await ok(eve, '2fa.start', { password: 'Orbit-test-7421' });
   const { recovery } = await ok(eve, '2fa.enable', { code: auth.totp(secret, Math.floor(Date.now() / 30000) - 1) });
-  check('2FA required', (await login('eve@test.io', 'password123')).status === 401);
-  check('2FA code accepted', (await login('eve@test.io', 'password123', auth.totp(secret, Math.floor(Date.now() / 30000)))).status === 200);
-  check('2FA code replay rejected', (await login('eve@test.io', 'password123', auth.totp(secret, Math.floor(Date.now() / 30000)))).status === 401);
-  check('recovery code once', (await login('eve@test.io', 'password123', recovery[0])).status === 200 && (await login('eve@test.io', 'password123', recovery[0])).status === 401);
+  check('2FA required', (await login('eve@test.io', 'Orbit-test-7421')).status === 401);
+  check('2FA code accepted', (await login('eve@test.io', 'Orbit-test-7421', auth.totp(secret, Math.floor(Date.now() / 30000)))).status === 200);
+  check('2FA code replay rejected', (await login('eve@test.io', 'Orbit-test-7421', auth.totp(secret, Math.floor(Date.now() / 30000)))).status === 401);
+  check('recovery code once', (await login('eve@test.io', 'Orbit-test-7421', recovery[0])).status === 200 && (await login('eve@test.io', 'Orbit-test-7421', recovery[0])).status === 401);
 
   await ok(admin, 'admin.roles.save', { name: 'support', perms: ['users'] });
   const role = (await ok(admin, 'admin.roles')).items[0].id;
-  await ok(admin, 'admin.users.add', { email: 'mod@test.io', password: 'password123', role });
-  const mod = await login('mod@test.io', 'password123');
+  await ok(admin, 'admin.users.add', { email: 'mod@test.io', password: 'Orbit-test-7421', role });
+  const mod = await login('mod@test.io', 'Orbit-test-7421');
   check('role can list users', (await a(mod, 'admin.users')).status === 200);
   check('role cannot reset admin password', (await a(mod, 'admin.users.edit', { email: 'admin@test.io', password: 'hacked12345' })).status === 403);
-  check('role cannot create admin', (await a(mod, 'admin.users.add', { email: 'x@test.io', password: 'password123', admin: true })).status === 403);
+  check('role cannot create admin', (await a(mod, 'admin.users.add', { email: 'x@test.io', password: 'Orbit-test-7421', admin: true })).status === 403);
   check('role has no server access', (await a(mod, 'files.list', { id })).status === 404);
 
   const { id: copy } = await ok(admin, 'admin.servers.clone', { id, name: 'copy' });
@@ -210,7 +211,7 @@ async function main() {
   check('dashboard', (await ok(admin, 'admin.dashboard')).servers === 3);
   await ok(admin, 'admin.appearance', { name: 'My Panel' });
   check('appearance', (await (await fetch(URL_ + '/settings')).json()).name === 'My Panel');
-  check('data files private', (fs.statSync(path.join(DATA, 'users.json')).mode & 0o077) === 0);
+  check('data files private', (fs.statSync(path.join(DATA, 'orbit.db')).mode & 0o077) === 0);
   for (const s of created) await ok(admin, 'admin.servers.delete', { id: s });
   check('delete removes folder and container', !fs.existsSync(home) && docker('inspect', 'orbit-' + id).includes('o such'));
   let limited = false;
