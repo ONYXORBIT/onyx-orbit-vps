@@ -126,6 +126,15 @@ async function handle(req, res, url) {
   }
   need(req.method === 'POST', 'Use POST.', 405);
   if (p === '/api/logout') { if (who.session) auth.logout(who.session); return send(res, 200, {}); }
+  if (p === '/api/update') {
+    need(who.session && who.user.admin, 'Only a full administrator can update the panel.', 403);
+    auth.limit('update:' + clientIp(req), 5);
+    let password = '';
+    try { password = decodeURIComponent(req.headers['x-password'] || ''); } catch {}
+    need(auth.checkPassword(who.user, password), 'Password is wrong.');
+    await require('./lib/update').start(req);
+    return send(res, 200, {});
+  }
   if (p === '/api/upload') {
     const s = serverFor(who, q.get('id'), 'files.write');
     await files.upload(req, s, q.get('path'));
@@ -149,7 +158,7 @@ const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     if (url.pathname.startsWith('/api/')) return reqCtx.run({ ip: clientIp(req) }, () => handle(req, res, url)).catch(fail);
     if (url.pathname === '/agent.sh') return send(res, 200, fs.readFileSync(path.join(__dirname, 'lib/agent.sh'), 'utf8'), 'text/plain; charset=utf-8');
-    if (url.pathname === '/node/heartbeat' && req.method === 'POST') return readBody(req).then((b) => { nodes.heartbeat(req, b); send(res, 200, {}); }).catch(fail);
+    if (url.pathname === '/node/heartbeat' && req.method === 'POST') return readBody(req).then((b) => { send(res, 200, { servers: nodes.heartbeat(req, b) }); }).catch(fail);
     if (url.pathname === '/node/join' && req.method === 'POST') return readBody(req).then((b) => send(res, 200, nodes.join(req, b))).catch(fail);
     if (url.pathname.startsWith('/auth/')) return reqCtx.run({ ip: clientIp(req) }, () => oauth.handle(req, res, url, SECURITY)).catch(fail);
     if (url.pathname === '/settings') return send(res, 200, { ...api.settings(), alerts: notices.signin() });

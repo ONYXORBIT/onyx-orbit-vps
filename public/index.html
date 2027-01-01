@@ -238,6 +238,8 @@ body:has(#foot) main{padding-bottom:56px}
 .su input:not([type=checkbox]),.su select,.su textarea{margin:0;padding:6px 10px;min-height:34px}.su textarea{display:block;height:34px}.su input[type=checkbox].switch{margin:6px 0}.su p{margin:5px 0 0;font-size:11px;line-height:1.35}
 .su-h{font-size:13px;margin:12px 0 8px}.su-cmd{display:block;padding:6px 10px;border:1px solid var(--line);border-radius:10px;overflow-wrap:anywhere;font-size:12.5px}.su .su-clear{display:flex;gap:6px;align-items:center;margin-top:5px;font-size:11px}
 @media(max-width:760px){.su-top{grid-template-columns:minmax(0,1fr)}}
+:root{--gap:clamp(16px,2vw,22px)}.card{padding:22px}.row{gap:12px}
+@media(max-width:760px){.card{padding:16px}}
 </style>
 </head>
 <body>
@@ -304,10 +306,12 @@ const P={search:'M11 18a7 7 0 100-14 7 7 0 000 14zM16 16l5 5',home:'M3 11l9-7 9 
 const icon=(n)=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]||P.box}"/></svg>`;
 const tile=(n)=>`<span class="tile">${icon(n)}</span>`;
 const avatar=()=>`<span class="avatar"><svg viewBox="0 0 24 24" width="65%" height="65%" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l1 7L21 4"/></svg></span>`;
+const tstate={};
 function dtable(cols,items,emptyText,ic,pick,group){
-  const box=$('grid');let q='',by=-1,dir=1,page=0,per=10;const sel=new Set();
+  const box=$('grid');const key=[route(),current?.id,cols.map(c=>c[0])].join();let {q='',by=-1,dir=1,page=0,per=10}=tstate[key]||{};const sel=new Set();
   box.innerHTML=`<div class="card flush dt"><div class="dt-top">${pick?`<button type="button" class="danger bulk" hidden></button>`:''}<input class="search" placeholder="Search" aria-label="Search this table"></div><div class="dt-scroll"></div><div class="dt-foot"></div></div>`;
   const draw=()=>{
+    tstate[key]={q,by,dir,page,per};
     let list=items.map((x,i)=>[x,i]).filter(([x])=>cols.some(c=>c[1]&&String(c[1](x)).toLowerCase().includes(q)));
     if(by>=0)list.sort(([a],[b])=>dir*String(cols[by][1](a)).localeCompare(String(cols[by][1](b)),undefined,{numeric:true}));
     if(group?.by){const g=group.by;list.sort(([a],[b])=>group.dir*String(g(a)).localeCompare(String(g(b))))}
@@ -325,6 +329,7 @@ function dtable(cols,items,emptyText,ic,pick,group){
     box.querySelectorAll('[data-sort]').forEach(b=>b.onclick=()=>{const n=+b.dataset.sort;dir=by===n?-dir:1;by=n;draw()});
     box.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{page=+b.dataset.go;draw()});
   };
+  box.querySelector('.search').value=q;
   box.querySelector('.search').oninput=(e)=>{q=e.target.value.toLowerCase();page=0;draw()};
   draw();return draw;
 }
@@ -353,6 +358,7 @@ const checks=(name,list,on=[])=>`<div class="checks">${list.map(p=>`<label><inpu
 const checked=(f,name)=>[...f.querySelectorAll(`[name="${name}"]:checked`)].map(x=>x.value);
 const empty=(t)=>`<p class="muted">${t}</p>`;
 
+const myFace=()=>me.photo?`<span class="avatar" style="overflow:hidden"><img src="${esc(me.photo)}" alt="" style="width:100%;height:100%;object-fit:cover"></span>`:avatar();
 const AREAS={
   home:[['',[['home','Servers','home']]],['Account',[['profile','Profile','user'],['security','Security','lock'],['api-keys','API keys','key'],['api-docs','API docs','logs'],['notifications','Notifications','bell'],['tickets','Support','ticket']]]],
   server:[['Control',[['console','Console','console','console'],['files','Files','files','files.read'],['startup','Startup','startup','startup'],['network','Network','network','network'],['metrics','Metrics','metrics','metrics']]],['Management',[['databases','Databases','box','databases'],['sftp','SFTP','key','settings'],['schedules','Schedules','schedules','schedules'],['backups','Backups','backups','backups']]],['Administration',[['server-users','Users','users','users'],['server-settings','Settings','settings','settings'],['activity','Activity','activity','activity']]]],
@@ -374,7 +380,7 @@ async function loadCaptcha(){
   window.capReady=render;const s=document.createElement('script');
   s.src=(capName==='grecaptcha'?'https://www.google.com/recaptcha/api.js':'https://challenges.cloudflare.com/turnstile/v0/api.js')+'?render=explicit&onload=capReady';document.head.append(s);
 }
-function showLogin(){stop();me=null;$('login').hidden=false;$('app').hidden=true;loadCaptcha()}
+function showLogin(){stop();shownPage='';me=null;$('login').hidden=false;$('app').hidden=true;loadCaptcha()}
 function stop(){cleanup.forEach(f=>f());cleanup=[];view++}
 function store(k,v){try{if(v===undefined)return localStorage.getItem('orbit.'+k);localStorage.setItem('orbit.'+k,v)}catch{return null}}
 async function refresh(){
@@ -392,10 +398,12 @@ async function start(){
 function frame(){
   const p=route(),area=areaOf(p)||'home';
   const link=(href,ic,name,on='')=>`<a href="#${href}" class="${on}" title="${name}">${icon(ic)}<span>${name}</span>${area==='admin'&&me.counts[href]?`<b class="count">${me.counts[href]}</b>`:''}</a>`;
+  const old=$('nav').querySelector('.links'),sx=old?.scrollLeft||0,sy=old?.scrollTop||0;
   $('nav').innerHTML=`<a class="brand" href="${me.adminPerms.length?'/admin':'#home'}" title="${me.adminPerms.length?'Open admin area':'Home'}"><img class="logo" src="/logo.png" alt="">${esc(brand)}</a><div class="links">`+
     (area==='home'?'':'<h4></h4>'+(ADMIN?`<a href="/">${icon('back')}<span>Back to panel</span></a>`:link('home','back','All servers')))+
     groupsOf(area).map(([g,l])=>(g?`<h4>${g}</h4>`:'<h4></h4>')+l.map(([id,n,ic])=>link(id,ic,n,id===p?'on':'')).join('')).join('')+
-    `</div><div class="me">${avatar(me.name||me.email)}<div><b>${esc(me.name||me.email.split('@')[0])}</b><br><span class="muted">${me.admin?'Administrator':'Member'}</span></div><button class="icon" id="out" title="Sign out" aria-label="Sign out">${icon('out')}</button></div>`;
+    `</div><div class="me">${myFace()}<div><b>${esc(me.name||me.email.split('@')[0])}</b><br><span class="muted">${me.admin?'Administrator':'Member'}</span></div><button class="icon" id="out" title="Sign out" aria-label="Sign out">${icon('out')}</button></div>`;
+  const links=$('nav').querySelector('.links');links.scrollTop=sy;links.scrollLeft=sx;
   $('out').onclick=()=>run(async()=>{await http('/api/logout');history.replaceState(null,'',location.pathname);showLogin()});
   $('menu').innerHTML=icon('menu');
   const tab=(href,ic,name,on)=>`<a href="${href}" class="${on?'on':''}">${icon(ic)}<span>${name}</span></a>`;
@@ -403,10 +411,11 @@ function frame(){
   $('tabbar').querySelector('button').onclick=()=>document.body.classList.toggle('open');
   $('gridBtn').innerHTML=icon('grid');
   $('searchBtn').innerHTML=icon('search')+'<span>Search</span><kbd>Ctrl K</kbd>';
-  $('myAvatar').innerHTML=avatar(me.name||me.email);
+  $('myAvatar').innerHTML=myFace();
   $('myAvatar').href=(ADMIN?'/':'')+'#profile';
   $('bell').innerHTML=icon('bell')+(me.unread?` <span class="badge blue">${me.unread}</span>`:'');
 }
+let shownPage='';
 function draw(){
   if(me.need2fa){if(ADMIN){location.href='/#security';return}if(route()!=='security'){location.hash='security';return}}
   if(route()!=='users')editing=null;
@@ -420,7 +429,8 @@ function draw(){
   if(!info)return set(title('Not found'));
   if(area==='server'&&!current)return set(title(info[1])+`<div class="card">${none('No servers yet.','server')}</div>`);
   if(!allowed(area,info))return set(title(info[1])+`<div class="card">${none('You do not have permission for this section.','lock')}</div>`);
-  set(title(info[1])+'<p class="muted">Loading...</p>');
+  const here=p+':'+(area==='server'?current.id:'');
+  if(here!==shownPage){shownPage=here;set(title(info[1])+'<p class="muted">Loading...</p>');scrollTo(0,0)}
   const v=view;
   run(()=>pages[p](()=>v===view));
 }
@@ -441,11 +451,15 @@ pages.home=async(alive)=>{
   await refresh();if(!alive())return;frame();
   const paint=()=>{
     const q=($('find')?.value||'').toLowerCase();
-    $('list').innerHTML=me.servers.filter(sv=>sv.name.toLowerCase().includes(q)).map(sv=>['pro','mini'].includes(theme.cards)?proCard(sv,theme.cards):`<a class="server ${sv.want==='running'?'up':''}" href="#console" data-id="${sv.id}"><div class="main row">${tile('server')}<div><b style="font-size:15px">${esc(sv.name)}</b> ${status(sv)}<br><span class="muted">${esc(sv.description||sv.template)}${sv.ports.length?' · :'+sv.ports[0]:''}</span></div></div><div class="m-cpu">${meter('CPU',(sv.live?sv.live.cpu.toFixed(1):'0')+'% / '+sv.cpu+'%',sv.live?sv.live.cpu/sv.cpu*100:0)}</div><div class="m-mem">${meter('Memory',sv.live?sv.live.memText:'0 / '+sv.memory+' MB',sv.live?.mem)}</div><div class="m-net"><span class="muted">Network</span><br><b>${esc(sv.live?.net||'-')}</b></div><div class="x m-addr"><span class="muted">Address</span><br><b>${sv.ports.length?esc(location.hostname+':'+sv.ports[0]):'-'}</b></div><div class="x m-io"><span class="muted">Disk I/O</span><br><b>${esc(sv.live?.disk||'-')}</b></div></a>`).join('')||`<div class="card">${none('No servers yet.','server')}</div>`;
+    const others=store('others')==='1'&&me.servers.some(sv=>sv.owner!==me.email);
+    $('list').innerHTML=me.servers.filter(sv=>(sv.owner!==me.email)===others&&(sv.name+' '+(others?sv.owner:'')).toLowerCase().includes(q)).map(sv=>['pro','mini'].includes(theme.cards)?proCard(sv,theme.cards):`<a class="server ${sv.want==='running'?'up':''}" href="#console" data-id="${sv.id}"><div class="main row">${tile('server')}<div><b style="font-size:15px">${esc(sv.name)}</b> ${status(sv)}<br><span class="muted">${esc(sv.description||sv.template)}${sv.ports.length?' · :'+sv.ports[0]:''}</span></div></div><div class="m-cpu">${meter('CPU',(sv.live?sv.live.cpu.toFixed(1):'0')+'% / '+sv.cpu+'%',sv.live?sv.live.cpu/sv.cpu*100:0)}</div><div class="m-mem">${meter('Memory',sv.live?sv.live.memText:'0 / '+sv.memory+' MB',sv.live?.mem)}</div><div class="m-net"><span class="muted">Network</span><br><b>${esc(sv.live?.net||'-')}</b></div><div class="x m-addr"><span class="muted">Address</span><br><b>${sv.ports.length?esc(location.hostname+':'+sv.ports[0]):'-'}</b></div><div class="x m-io"><span class="muted">Disk I/O</span><br><b>${esc(sv.live?.disk||'-')}</b></div></a>`).join('')||`<div class="card">${none('No servers yet.','server')}</div>`;
     groupServers();
+    if(others)$('list').querySelectorAll('[data-id]').forEach(a=>a.insertAdjacentHTML('beforeend',`<small class="muted" style="grid-column:1/-1;overflow-wrap:anywhere">${esc(me.servers.find(x=>x.id===a.dataset.id).owner)}</small>`));
     $('list').querySelectorAll('[data-id]').forEach(a=>a.onclick=(e)=>{e.preventDefault();openServer(me.servers.find(x=>x.id===a.dataset.id))});
   };
-  set(title('Your servers',finder,'Everything you have access to.')+'<div id="list"></div>');
+  const on=store('others')==='1',has=me.servers.some(sv=>sv.owner!==me.email);
+  set(title(on&&has?"Others' servers":'Your servers',(has?`<label class="row" style="margin:0"><input type="checkbox" id="others" ${on?'checked':''}> Show others' servers</label>`:'')+finder,on&&has?'Servers owned by other people that you can access.':'Servers you own.')+'<div id="list"></div>');
+  if(has)$('others').onchange=(e)=>{store('others',e.target.checked?'1':'0');draw()};
   $('find').oninput=paint;paint();
   const t=setInterval(()=>run(async()=>{await refresh();if(alive())paint()}),8000);cleanup.push(()=>clearInterval(t));
 };
@@ -476,12 +490,13 @@ pages.console=async(alive)=>{
   await load();if(!alive())return;const t=setInterval(()=>run(load),5000);cleanup.push(()=>clearInterval(t));
 };
 
-let dir='',dirServer='',fmSort=['name',1];
+let dir=sessionStorage.orbitDir||'',dirServer=sessionStorage.orbitDirServer||'',fmSort=['name',1];
 const FM={up:'M7 18a4 4 0 010-8 6 6 0 0111.5-1A4.5 4.5 0 0118 18M12 20v-8M9 14l3-3 3 3',folder:'M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2zM12 10v6M9 13h6',tree:'M12 15V4M8 8l4-4 4 4M4 15v4h16v-4',file:'M14 3H6v18h12V7zM14 3v4h4M12 11v6M9 14h6',move:'M12 19V5M6 11l6-6 6 6',zip:'M14 3H6v18h12V7zM10 4v2M10 8v2M10 12v2',trash:'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14',edit:'M4 20l4-1L19 8l-3-3L5 16z',lock:'M6 11h12v10H6zM8 11V7a4 4 0 018 0v4',more:'M5 12h.01M12 12h.01M19 12h.01',dl:'M12 4v11M8 11l4 4 4-4M4 20h16',dir:'M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z'};
 const fmIcon=(n)=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${FM[n]}"/></svg>`;
 const ARCHIVE=/\.(zip|rar|7z|tar|tgz|tar\.(gz|xz|bz2))$/i;
 pages.files=async(alive)=>{
   if(dirServer!==current.id){dir='';dirServer=current.id}
+  sessionStorage.orbitDir=dir;sessionStorage.orbitDirServer=dirServer;
   let items;
   try{({items}=await sapi('files.list',{path:dir}))}catch(e){if(!dir)throw e;dir='';return draw()}
   if(!alive())return;
@@ -673,7 +688,7 @@ pages['server-settings']=async()=>{
 const logList=(items)=>table(items.map(a=>`<div class="line" data-row><div class="main">${avatar(a.email)}<div><b>${esc(a.text)}</b><br><span class="muted">${esc(a.email)}</span></div></div><span class="muted" title="${when(a.time)}">${ago(a.time)}</span></div>`).join(''),'Nothing yet.','activity');
 pages.activity=async(alive)=>{const {items}=await sapi('activity');if(alive()){set(title('Activity',finder)+logList(items));filterRows()}};
 pages.profile=async()=>{
-  set(title('Profile')+`<form class="card form" id="f"><div class="row" style="margin-bottom:16px">${avatar(me.name||me.email)}<div><b>${esc(me.email)}</b><br>${me.admin?'<span class="badge blue">Administrator</span>':'<span class="badge">Member</span>'}</div></div>${field('name','Display name',me.name,'maxlength="40"')}<button>Save</button></form>`);
+  set(title('Profile')+`<form class="card form" id="f"><div class="row" style="margin-bottom:16px">${myFace()}<div><b>${esc(me.email)}</b><br>${me.admin?'<span class="badge blue">Administrator</span>':'<span class="badge">Member</span>'}</div></div>${field('name','Display name',me.name,'maxlength="40"')}<button>Save</button></form>`);
   onForm('f',async(v)=>{await api('profile.save',v);await reload();toast('Saved.')});
 };
 const b64u=(x)=>btoa(String.fromCharCode(...new Uint8Array(x))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
@@ -702,7 +717,7 @@ async function passkeys(){
   });
 }
 pages.security=async()=>{
-  set(title('Security')+`<div class="two"><form class="card" id="pw"><h2>Change password</h2>${field('current','Current password','','type="password" required')}${field('password','New password','','type="password" required minlength="8"')}<button>Change</button></form>
+  set(title('Security')+`<div class="two"><form class="card" id="pw"><h2>Change password</h2>${field('current','Current password','','type="password" required')}${field('password','New password','','type="password" required minlength="10"')}<button>Change</button></form>
   <div class="card" id="two">${me.twoFactor?`<form id="off"><b>Two-factor authentication is <span class="ok">on</span></b>${field('password','Password','','type="password" required')}<button class="danger">Turn off</button></form>`:`<form id="on"><b>Two-factor authentication is off</b>${field('password','Password','','type="password" required')}<button>Set up</button></form>`}</div></div>`);
   passkeys();
   onForm('pw',async(v,f)=>{await api('password',v);f.reset();toast('Password changed.')});
@@ -785,7 +800,7 @@ function userForm(d,alive){
   const box=(ic,t,body)=>`<section class="card"><h2>${icon(ic)}${t}</h2>${body}</section>`;
   const leave=()=>{editing=null;draw()};
   set(title(u?'Edit User':'Create User')+`<form id="uf"><div class="uf">${box('user','Account Details',`<div class="pair">${req('email','Email Address',u?.email,'type="email"'+(u?' readonly':''))}${req('username','Username',u?.username,'maxlength="40"')}${req('firstName','First Name',u?.firstName||u?.name,'maxlength="40"')}${req('lastName','Last Name',u?.lastName,'maxlength="40"')}${field('externalId','External ID',u?.externalId)}${select('language','Language',[['en','English'],['ar','العربية']],u?.language||'en')}</div>`)}
-  <div>${box('lock','Password',field('password','Password','','type="password" minlength="8" autocomplete="new-password"')+field('confirm','Confirm Password','','type="password" autocomplete="new-password"')+`<p class="muted">${u?'Leave empty to keep the current password.':'Leave empty to generate a random one.'}</p>`)}
+  <div>${box('lock','Password',field('password','Password','','type="password" minlength="10" autocomplete="new-password"')+field('confirm','Confirm Password','','type="password" autocomplete="new-password"')+`<p class="muted">${u?'Leave empty to keep the current password.':'Leave empty to generate a random one.'}</p>`)}
   ${me.admin&&!self?box('shield','Privileges',select('roles','Roles',roles,u?.admin?'root':u?.role||'')):''}</div></div>
   <div class="row"><button>${u?'Save changes':'Create'}</button>${u?'':'<button class="ghost" value="again">Create &amp; create another</button>'}<button type="button" class="ghost" data-do="cancel">Cancel</button>
   ${u&&!self?`<span class="grow"></span>${u.twoFactor?'<button type="button" class="ghost" data-do="reset">Reset 2FA</button>':''}<button type="button" class="ghost" data-do="toggle">${u.disabled?'Enable':'Disable'} account</button><button type="button" class="danger" data-do="del">Delete user</button>`:''}</div></form>`,
@@ -1206,11 +1221,11 @@ pages.profile=async()=>{
   const name=me.name||me.email.split('@')[0],pw=(n,l)=>field(n,l,'','type="password" required');
   const dots=()=>ACCENTS.map((c,i)=>`<button type="button" class="dot" data-do="accent" data-i="${i}" style="background:${c||'var(--card2)'}" aria-label="${c?'Accent '+i:'Panel default'}">${pref('accent')===c?'✓':''}</button>`).join('');
   set(title('Account Overview')+`<div class="two" style="align-items:start"><div>
-    <div class="card" style="text-align:center"><div id="big">${avatar(name)}</div><h2 style="border:0;margin:0">${esc(name)}</h2><p class="muted">${me.admin?'Administrator':'Member'}</p><button class="ghost" data-do="out">Logout</button></div>
+    <div class="card" style="text-align:center"><div id="big">${myFace()}</div><h2 style="border:0;margin:0">${esc(name)}</h2><p class="muted">${me.admin?'Administrator':'Member'}</p><button class="ghost" data-do="out">Logout</button></div>
     <form class="card" id="nm"><h2>Display Name</h2>${field('name','Name',me.name||'','maxlength="40"')}<button>Save Name</button></form>
     <form class="card" id="em"><h2>Update Email Address</h2>${field('email','Email',me.email,'type="email" required')}${pw('password','Confirm Password')}<button>Update Email</button></form>
     <div class="card"><h2>Theme Selector</h2><div class="row">${dots()}</div></div></div><div>
-    <form class="card" id="pw"><h2>Update Password</h2>${pw('current','Current Password')}${pw('password','New Password')}${pw('confirm','Confirm New Password')}<p class="muted">At least 8 characters.</p><button>Update Password</button></form>
+    <form class="card" id="pw"><h2>Update Password</h2>${pw('current','Current Password')}${pw('password','New Password')}${pw('confirm','Confirm New Password')}<p class="muted">At least 10 characters.</p><button>Update Password</button></form>
     <div class="card"><h2>Customization</h2><label class="row"><input type="checkbox" role="switch" id="inv" ${pref('invert')?'checked':''}> Smart Invert</label></div>
     <div class="card"><h2>Two-Step Verification</h2><p class="muted">Two-step verification is ${me.twoFactor?'on':'off'} for your account.</p><a class="btn" href="#security">${me.twoFactor?'Manage':'Enable'} Two-Step</a></div></div></div>`,
     {out:()=>$('out').click(),accent:(i)=>{pref('accent',ACCENTS[i]);applyTheme(theme);draw()}});
@@ -1356,7 +1371,7 @@ pages.profile=async(alive)=>{
   document.querySelector('[name=lang]').onchange=(e)=>{pref('lang',e.target.value);location.reload()};
 };
 
-const AR={Administrator:'مدير',Member:'عضو','At least 8 characters.':'8 حروف على الأقل.','Enable Two-Step':'تفعيل التحقق بخطوتين','Manage Two-Step':'إدارة التحقق بخطوتين','Two-step verification is off for your account.':'التحقق بخطوتين مقفول على حسابك.','Two-step verification is on for your account.':'التحقق بخطوتين شغال على حسابك.','Smart Invert':'عكس الألوان','Admin area':'الإدارة',Servers:'السيرفرات',Account:'الحساب',Profile:'الملف الشخصي',Security:'الأمان','API keys':'مفاتيح API','API docs':'توثيق API',Notifications:'الإشعارات',Support:'الدعم','SSH Keys':'مفاتيح SSH',Dashboard:'لوحة التحكم',Settings:'الإعدادات',Administration:'الإدارة',Management:'التحكم','Service management':'إدارة الخدمات',Alerts:'التنبيهات',Monitoring:'المراقبة','Activity log':'سجل النشاط','Application API':'API التطبيقات',Webhooks:'Webhooks',Users:'المستخدمين',Roles:'الأدوار',Nests:'الأقسام',Console:'الكونسول',Files:'الملفات',Startup:'التشغيل',Network:'الشبكة',Metrics:'الإحصائيات',Schedules:'الجدولة',Backups:'النسخ الاحتياطية',Activity:'النشاط',Control:'التحكم','Your servers':'سيرفراتك','Everything you have access to.':'كل السيرفرات المتاحة لك.','Back to panel':'رجوع للوحة','All servers':'كل السيرفرات','Account Overview':'نظرة عامة على الحساب',Logout:'تسجيل الخروج','Display Name':'اسم العرض',Name:'الاسم','Save Name':'حفظ الاسم','Update Email Address':'تغيير الإيميل',Email:'الإيميل','Confirm Password':'تأكيد كلمة السر','Update Email':'تحديث الإيميل','Update Password':'تحديث كلمة السر','Current Password':'كلمة السر الحالية','New Password':'كلمة السر الجديدة','Confirm New Password':'تأكيد كلمة السر الجديدة','Theme Selector':'اختيار اللون',Customization:'التخصيص','Panel Language':'لغة اللوحة','Two-Step Verification':'التحقق بخطوتين',Save:'حفظ',Cancel:'إلغاء','Save changes':'حفظ التغييرات','New user':'مستخدم جديد',Online:'شغال',Offline:'مطفي',Starting:'بيشتغل',Start:'تشغيل',Stop:'إيقاف',Restart:'إعادة تشغيل'};
+const AR={Administrator:'مدير',Member:'عضو','At least 10 characters.':'8 حروف على الأقل.','Enable Two-Step':'تفعيل التحقق بخطوتين','Manage Two-Step':'إدارة التحقق بخطوتين','Two-step verification is off for your account.':'التحقق بخطوتين مقفول على حسابك.','Two-step verification is on for your account.':'التحقق بخطوتين شغال على حسابك.','Smart Invert':'عكس الألوان','Admin area':'الإدارة',Servers:'السيرفرات',Account:'الحساب',Profile:'الملف الشخصي',Security:'الأمان','API keys':'مفاتيح API','API docs':'توثيق API',Notifications:'الإشعارات',Support:'الدعم','SSH Keys':'مفاتيح SSH',Dashboard:'لوحة التحكم',Settings:'الإعدادات',Administration:'الإدارة',Management:'التحكم','Service management':'إدارة الخدمات',Alerts:'التنبيهات',Monitoring:'المراقبة','Activity log':'سجل النشاط','Application API':'API التطبيقات',Webhooks:'Webhooks',Users:'المستخدمين',Roles:'الأدوار',Nests:'الأقسام',Console:'الكونسول',Files:'الملفات',Startup:'التشغيل',Network:'الشبكة',Metrics:'الإحصائيات',Schedules:'الجدولة',Backups:'النسخ الاحتياطية',Activity:'النشاط',Control:'التحكم','Your servers':'سيرفراتك','Everything you have access to.':'كل السيرفرات المتاحة لك.','Back to panel':'رجوع للوحة','All servers':'كل السيرفرات','Account Overview':'نظرة عامة على الحساب',Logout:'تسجيل الخروج','Display Name':'اسم العرض',Name:'الاسم','Save Name':'حفظ الاسم','Update Email Address':'تغيير الإيميل',Email:'الإيميل','Confirm Password':'تأكيد كلمة السر','Update Email':'تحديث الإيميل','Update Password':'تحديث كلمة السر','Current Password':'كلمة السر الحالية','New Password':'كلمة السر الجديدة','Confirm New Password':'تأكيد كلمة السر الجديدة','Theme Selector':'اختيار اللون',Customization:'التخصيص','Panel Language':'لغة اللوحة','Two-Step Verification':'التحقق بخطوتين',Save:'حفظ',Cancel:'إلغاء','Save changes':'حفظ التغييرات','New user':'مستخدم جديد',Online:'شغال',Offline:'مطفي',Starting:'بيشتغل',Start:'تشغيل',Stop:'إيقاف',Restart:'إعادة تشغيل'};
 if(pref('lang')==='ar'){
   document.documentElement.dir='rtl';document.documentElement.lang='ar';
   const tr=(n)=>{if(n.nodeType===3){const k=n.nodeValue.trim();if(AR[k]&&AR[k]!==k&&!n.parentElement?.closest('.server .main b,.phead b,textarea,pre,code'))n.nodeValue=n.nodeValue.replace(k,AR[k])}else n.childNodes.forEach(tr)};
@@ -1364,6 +1379,71 @@ if(pref('lang')==='ar'){
 }
 
 start();
+const settingsPage=pages.settings;
+pages.settings=async(alive)=>{
+  await settingsPage(alive);if(!alive()||!me.admin)return;
+  $('main').insertAdjacentHTML('beforeend',`<form class="card" id="upd"><h2>Update panel</h2>${field('file','New version (zip)','','type="file" accept=".zip" required')}${field('password','Your password','','type="password" autocomplete="current-password" required')}<div class="row"><button>Update</button></div><pre id="updLog" hidden></pre></form>`);
+  $('upd').onsubmit=(e)=>{e.preventDefault();const f=e.target,btn=e.submitter;run(async()=>{
+    btn.disabled=true;
+    try{
+      const r=await fetch('/api/update',{method:'POST',headers:{'X-Orbit':'1','X-Password':encodeURIComponent(f.elements.password.value)},body:f.elements.file.files[0]});
+      if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||'Upload failed.');
+      const out=$('updLog');out.hidden=false;out.textContent='Updating...';
+      for(let i=0;i<200&&out.isConnected;i++){
+        await new Promise(ok=>setTimeout(ok,3000));
+        const s=await api('admin.update.status').catch(()=>null);if(!s)continue;
+        out.textContent=s.log;
+        if(!s.running){if(s.log.includes('Update finished.'))location.reload();break}
+      }
+    }finally{btn.disabled=false}
+  })};
+};
+const nodesPage=pages.nodes;
+pages.nodes=async(alive)=>{
+  await nodesPage(alive);if(!alive()||!me.admin)return;
+  const r=await api('admin.remote');if(!alive())return;
+  const rows=r.items.map(x=>{const n=r.nodes.find(n=>n.id===x.node);return `<div class="row"><b>${esc(x.name)}</b><span class="muted">${esc(n?n.name+(n.online?'':' (offline)'):'deleted node')} · :${x.port} · ${esc(x.state)} → ${esc(x.want)}</span>${['start','stop','console','files','delete'].map(a=>`<button type="button" class="ghost" data-remote="${x.id}" data-a="${a}">${a}</button>`).join('')}</div>`}).join('');
+  $('main').insertAdjacentHTML('beforeend',`<div class="card"><h2>Servers on nodes</h2>${rows||'<p class="muted">None yet.</p>'}<button type="button" class="ghost" id="remoteRefresh">Refresh status</button></div><form class="card" id="remoteCon" hidden><h2>Console</h2><pre id="remoteOut" style="max-height:360px;overflow:auto;white-space:pre-wrap"></pre><div class="row"><input name="text" placeholder="Command" autocomplete="off"><button>Send</button></div></form><div class="card" id="remoteFm" hidden><h2>Files and backups</h2><label>Path or backup name<input id="fmPath" autocomplete="off"></label><label>Content<textarea id="fmText" rows="12"></textarea></label><div class="row">${['list','read','save','remove','backup','backups','restore'].map(o=>`<button type="button" class="ghost" data-op="${o}">${o}</button>`).join('')}</div><pre id="fmOut" style="max-height:300px;overflow:auto;white-space:pre-wrap"></pre></div><form class="card" id="remoteAdd"><h2>New server on a node</h2>${field('name','Name','','required maxlength="40"')}${select('node','Node',r.nodes.map(n=>[n.id,n.name]),'')}${select('template','Template',r.templates,'')}${field('memory','Memory (MB)','1024','type="number"')}${field('cpu','CPU (%)','100','type="number"')}${field('port','Port','25565','type="number"')}${field('git','Git address (optional)','')}<div class="row"><button>Create</button></div></form>`);
+  $('remoteRefresh').onclick=()=>draw();
+  document.querySelectorAll('[data-remote]').forEach(b=>b.onclick=()=>run(async()=>{if(b.dataset.a==='console'){
+      const box=$('remoteCon'),out=$('remoteOut'),id=b.dataset.remote;box.hidden=false;box.dataset.id=id;out.textContent='Loading...';
+      while(box.isConnected&&box.dataset.id===id){
+        const o=await api('admin.remote.output',{id}).catch(()=>null);
+        if(o&&box.dataset.id===id&&out.textContent!==o.log){out.textContent=o.log;out.scrollTop=out.scrollHeight}
+        await new Promise(ok=>setTimeout(ok,3000));
+      }
+      return;
+    }
+    if(b.dataset.a==='files'){$('remoteFm').hidden=false;$('remoteFm').dataset.id=b.dataset.remote;$('fmPath').value=$('fmText').value=$('fmOut').textContent='';return}
+    if(b.dataset.a==='delete'&&!confirm('Delete this server and its files?'))return;await api('admin.remote.power',{id:b.dataset.remote,action:b.dataset.a});draw()}));
+  document.querySelectorAll('[data-op]').forEach(b=>b.onclick=()=>run(async()=>{
+    const box=$('remoteFm'),out=$('fmOut'),id=box.dataset.id,op=b.dataset.op;
+    if((op==='remove'||op==='restore')&&!confirm(op+' '+$('fmPath').value+'?'))return;
+    const {n}=await api('admin.remote.op',{id,op,path:$('fmPath').value,text:op==='save'?$('fmText').value:''});
+    out.textContent='Waiting for the node...';
+    for(let i=0;i<100&&box.isConnected&&box.dataset.id===id;i++){
+      await new Promise(ok=>setTimeout(ok,2000));
+      const r=(await api('admin.remote.output',{id}).catch(()=>null))?.result;
+      if(r&&r.n>=n&&box.dataset.id===id){if(op==='read'&&r.ok){$('fmText').value=r.out;out.textContent='Loaded.'}else out.textContent=r.out||'(empty)';break}
+    }
+  }));
+  onForm('remoteCon',async(d,f)=>{await api('admin.remote.send',{id:f.dataset.id,text:d.text});f.reset()});
+  onForm('remoteAdd',async(d)=>{await api('admin.remote.add',d);draw()});
+};
+const photoPage=pages.profile;
+pages.profile=async(alive)=>{
+  await photoPage(alive);if(!alive())return;
+  $('main').insertAdjacentHTML('afterbegin',`<div class="card"><h2>Profile picture</h2><div class="row">${myFace()}<input type="file" id="photo" accept="image/png,image/jpeg,image/webp" aria-label="Choose a picture">${me.photo?'<button type="button" class="ghost" id="noPhoto">Remove</button>':''}</div></div>`);
+  const save=async(photo)=>{await api('photo.save',{photo});await refresh();draw()};
+  $('photo').onchange=(e)=>run(async()=>{
+    const file=e.target.files[0];if(!file)return;
+    const img=await createImageBitmap(file).catch(()=>{throw new Error('This file is not a picture.')});
+    const c=document.createElement('canvas'),side=Math.min(img.width,img.height);c.width=c.height=128;
+    c.getContext('2d').drawImage(img,(img.width-side)/2,(img.height-side)/2,side,side,0,0,128,128);
+    await save(c.toDataURL('image/jpeg',0.85));
+  });
+  if($('noPhoto'))$('noPhoto').onclick=()=>run(()=>save(''));
+};
 </script>
 </body>
 </html>
