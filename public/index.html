@@ -232,6 +232,12 @@ body:has(#foot) main{padding-bottom:56px}
 #fmMenu{position:fixed;z-index:60;width:190px;max-height:calc(100vh - 16px);overflow-y:auto;padding:6px;background:var(--card2);border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px #0009}
 #fmMenu button,#fmMenu a{display:flex;justify-content:flex-start;gap:10px;align-items:center;width:100%;padding:8px 10px;background:none;border:0;border-radius:8px;box-shadow:none;color:var(--text);text-align:left;text-decoration:none;font:inherit}#fmMenu button:hover,#fmMenu a:hover{background:var(--card)}#fmMenu .red{color:var(--red)}.fm-sub{padding-left:14px}
 @media(max-width:700px){.fm-row{grid-template-columns:24px minmax(0,1fr) 70px 32px}.fm-date{display:none}.fm-head [data-i="time"]{display:none}}
+#foot:empty{display:none}body:has(.su-grid) #foot{padding:0 0 8px;margin:0}body:has(.su-grid) main{padding-bottom:16px}
+.su-top{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:10px}.su-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,205px),1fr));gap:10px}
+.su-top>.su,.su-grid>.su{margin:0;padding:10px 12px;min-width:0}.su h2,.card.su>h2:first-child{text-transform:uppercase;font-size:11px;margin:0 0 7px;padding:0;border:0}
+.su input:not([type=checkbox]),.su select,.su textarea{margin:0;padding:6px 10px;min-height:34px}.su textarea{display:block;height:34px}.su input[type=checkbox].switch{margin:6px 0}.su p{margin:5px 0 0;font-size:11px;line-height:1.35}
+.su-h{font-size:13px;margin:12px 0 8px}.su-cmd{display:block;padding:6px 10px;border:1px solid var(--line);border-radius:10px;overflow-wrap:anywhere;font-size:12.5px}.su .su-clear{display:flex;gap:6px;align-items:center;margin-top:5px;font-size:11px}
+@media(max-width:760px){.su-top{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body>
@@ -593,8 +599,23 @@ pages.files=async(alive)=>{
 
 pages.startup=async(alive)=>{
   const d=await sapi('startup.get');if(!alive())return;
-  set(title('Startup')+`<form class="card form" id="f"><p class="muted">Template: ${esc(d.template)} · Image: ${esc(d.image)}</p>${d.hasFile?field('file','Start file',d.file,'required'):''}<label>Variables (one NAME=value per line)<textarea name="env" rows="6">${esc(Object.entries(d.env).map(([k,v])=>k+'='+v).join('\n'))}</textarea></label>${d.template?.startsWith('Minecraft')?'<p class="muted">Set EULA=TRUE to accept the Minecraft EULA.</p>':''}<p class="muted">Restart the server to apply changes.</p><button>Save</button></form>`);
-  onForm('f',async(v)=>{await sapi('startup.set',v);toast('Saved.')});
+  const box=(name,body,help='')=>`<section class="card su"><h2>${esc(name)}</h2>${body}${help?`<p class="muted">${esc(help)}</p>`:''}</section>`;
+  const input=(v)=>v.type==='switch'
+    ?`<input type="checkbox" class="switch" data-var="${v.key}" aria-label="${esc(v.label)}" ${v.value==='1'?'checked':''}>`
+    :`<input data-var="${v.key}" aria-label="${esc(v.label)}" ${v.type==='secret'?`type="password" autocomplete="new-password" placeholder="${v.set?'•••••••• (saved)':''}"`:`value="${esc(v.value)}"`}>`+
+     (v.type==='secret'&&v.set?'<label class="su-clear"><input type="checkbox" name="clearToken"> Remove saved token</label>':'');
+  const extra=Object.entries(d.env).map(([k,v])=>k+'='+v).join('\n');
+  set(title('Startup','<button form="f">Save</button>','Restart the server to apply changes.')+`<form id="f">
+  <div class="su-top">${box('Startup command',`<code class="su-cmd">${esc(d.command||'Default command of the image')}</code>`)}
+  ${box('Docker image',`<select name="image" aria-label="Docker image">${d.images.map(([v,t])=>`<option value="${esc(v)}" ${v===d.image?'selected':''}>${esc(t)}</option>`).join('')}</select>`,'The image used to run this server.')}</div>
+  <h2 class="su-h">Variables</h2>
+  <div class="su-grid">${d.vars.map(v=>box(v.label,input(v),v.help)).join('')}
+  ${d.hasFile?box('Main file',`<input name="file" aria-label="Main file" value="${esc(d.file)}" required>`,'The file that starts the app.'):''}
+  ${box('Other variables',`<textarea name="env" rows="1" aria-label="Other variables">${esc(extra)}</textarea>`,'One NAME=value per line.'+(d.template?.startsWith('Minecraft')?' Set EULA=TRUE to accept the Minecraft EULA.':''))}</div></form>`);
+  $('f').onsubmit=(e)=>{e.preventDefault();const f=e.target,btn=e.submitter,v=Object.fromEntries(new FormData(f));
+    v.clearToken=!!v.clearToken;
+    v.vars=Object.fromEntries([...f.querySelectorAll('[data-var]')].map(i=>[i.dataset.var,i.type==='checkbox'?(i.checked?'1':''):i.value]));
+    run(async()=>{btn.disabled=true;try{await sapi('startup.set',v);toast('Saved.');await draw()}finally{btn.disabled=false}})};
 };
 pages.network=async()=>{
   const admin=me.adminPerms.includes('servers');
@@ -864,7 +885,7 @@ pages.templates=async(alive)=>{
   const row=(t,i)=>`<div class="line"><div class="main">${tile('box')}<div><b>${esc(t.name)}</b><br><span class="muted">${esc(t.image)} · ${t.servers} servers</span></div></div>${t.custom?iconBtn('del',i,'trash','Delete','danger'):'<span class="badge">Built in</span>'}</div>`;
   set(title('Templates','<button data-do="add">'+icon('plus')+'New template</button>','Built-in templates are ready as soon as the panel is installed.')+
    `<div class="duo">${nests.map(n=>{const list=items.filter(t=>t.nest===n);return `<div class="card"><h3>${esc(n)} <span class="badge blue">${list.length}</span></h3>${list.map(t=>row(t,items.indexOf(t))).join('')}</div>`}).join('')}</div>`,
-  {add:async()=>{const v=await ask('New template',field('name','Name','','required')+field('nest','Category','Custom','maxlength="30"')+field('image','Docker image','','required placeholder="nginx:alpine"')+field('dataDir','Data folder inside the container','/app')+field('command','Start command (optional, no shell)','')+field('port','Port inside the container (optional)','','type="number"')+'<label>Variables, one NAME=value per line<textarea name="env" rows="3"></textarea></label><p class="muted">The container runs as a non-root user, so some images will not work.</p>','Create');if(v){await api('admin.templates.add',v);draw()}},
+  {add:async()=>{const v=await ask('New template',field('name','Name','','required')+field('nest','Category','Custom','maxlength="30"')+field('image','Docker image','','required placeholder="nginx:alpine"')+field('dataDir','Data folder inside the container','/app')+field('command','Start command (optional, no shell)','')+field('port','Port inside the container (optional)','','type="number"')+'<label>Variables, one NAME=value per line<textarea name="env" rows="1"></textarea></label><p class="muted">The container runs as a non-root user, so some images will not work.</p>','Create');if(v){await api('admin.templates.add',v);draw()}},
    del:async(i)=>{if(await sure('Delete this template?','Delete')){await api('admin.templates.delete',{id:items[i].id});draw()}}});
 };
 pages.alerts=async(alive)=>{const {items}=await api('admin.alerts');if(alive())set(title('Alerts','<button class="ghost" data-do="clear">Clear</button>')+alertList(items),{clear:async()=>{await api('admin.alerts.clear');draw()}})};
