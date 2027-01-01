@@ -464,8 +464,21 @@ pages.home=async(alive)=>{
   const t=setInterval(()=>run(async()=>{await refresh();if(alive())paint()}),8000);cleanup.push(()=>clearInterval(t));
 };
 
-const spark=(pts,k,label,color='#3b82f6')=>{const v=pts.map(p=>p[k]),max=Math.max(100,...v),line=v.map((y,i)=>`${v.length>1?i*300/(v.length-1):0},${96-y/max*88}`).join(' ');
-  return `<div class="card"><div class="row between"><h2 style="margin:0">${label}</h2><b>${v.length?v.at(-1).toFixed(1)+'%':'-'}</b></div><svg class="chart" viewBox="0 0 300 100" preserveAspectRatio="none" role="img" aria-label="${label} history">${v.length>1?`<polygon fill="${color}1f" points="0,100 ${line} 300,100"/><polyline fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" points="${line}"/>`:''}</svg></div>`};
+const spark=(pts,k,label,color='#3b82f6',fmt=(n)=>n.toFixed(1)+'%',floor=100)=>{const v=pts.map(p=>p[k]),max=Math.max(floor,...v),line=v.map((y,i)=>`${v.length>1?i*300/(v.length-1):0},${96-y/max*88}`).join(' ');
+  return `<div class="card"><div class="row between"><h2 style="margin:0">${label}</h2><b>${v.length?fmt(v.at(-1)):'-'}</b></div><svg class="chart" viewBox="0 0 300 100" preserveAspectRatio="none" role="img" aria-label="${label} history">${v.length>1?`<polygon fill="${color}1f" points="0,100 ${line} 300,100"/><polyline fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" points="${line}"/>`:''}</svg></div>`};
+// Docker reports network totals such as "1.2kB / 3MB"; the chart shows the change per second.
+const bytes=(t)=>{const m=/([\d.]+)\s*([kMGT]?)(i?)B/.exec(t||'');return m?+m[1]*(m[3]?1024:1000)**('kMGT'.indexOf(m[2])+1||0):0};
+const netRates=(pts)=>pts.slice(1).map((p,i)=>{const a=(pts[i].net||'').split('/'),b=(p.net||'').split('/'),sec=(p.time-pts[i].time)/1000||1;return {in:Math.max(0,bytes(b[0])-bytes(a[0]))/sec,out:Math.max(0,bytes(b[1])-bytes(a[1]))/sec}});
+const speed=(n)=>n>=1e6?(n/1e6).toFixed(1)+' MB/s':n>=1e3?(n/1e3).toFixed(1)+' kB/s':Math.round(n)+' B/s';
+// Small highlighter: comments, strings, numbers and common keywords.
+const paintCode=(text,name)=>{
+  const hash=/\.(py|sh|ya?ml|toml|properties|conf|env|ini)$|^\.env|Dockerfile/i.test(name);
+  const re=new RegExp(`(${hash?'#.*':'\\/\\/.*|\\/\\*[\\s\\S]*?\\*\\/'})|("(?:\\\\.|[^"\\\\\\n])*"|'(?:\\\\.|[^'\\\\\\n])*'|\`(?:\\\\.|[^\`\\\\])*\`)|\\b(\\d+(?:\\.\\d+)?)\\b|\\b(const|let|var|function|return|if|else|for|while|class|import|from|export|async|await|def|try|catch|except|new|true|false|null|None|True|False)\\b`,'g');
+  let out='',last=0;
+  for(const m of text.matchAll(re)){const kind=m[1]?'c':m[2]?'s':m[3]?'n':'k';out+=esc(text.slice(last,m.index))+`<i class="t${kind}">${esc(m[0])}</i>`;last=m.index+m[0].length}
+  return out+esc(text.slice(last))+'\n';
+};
+document.head.insertAdjacentHTML('beforeend','<style>.code{position:relative;height:62vh;direction:ltr;text-align:left}.code>*{position:absolute;inset:0;width:100%;height:100%;margin:0!important;padding:12px!important;border:1px solid var(--line)!important;border-radius:10px!important;font:13px/1.5 ui-monospace,monospace!important;letter-spacing:0!important;white-space:pre!important;overflow:auto;tab-size:4;box-sizing:border-box}.code pre{overflow:hidden;pointer-events:none}.code.on textarea{color:transparent!important;caret-color:#fff;background:transparent!important}.code i{font-style:normal}.tc{color:#6b7280}.ts{color:#86efac}.tn{color:#fdba74}.tk{color:#93c5fd}</style>');
 pages.console=async(alive)=>{
   const sv=current,power=sv.perms.includes('power'),metrics=sv.perms.includes('metrics');
   const btn=(a,cls,label)=>`<button class="${cls}" data-do="${a}">${label}</button>`;
@@ -508,9 +521,12 @@ pages.files=async(alive)=>{
   const shown=()=>items.map((f,i)=>({...f,i})).filter((f)=>f.name.toLowerCase().includes(query)).sort((a,b)=>b.dir-a.dir||fmSort[1]*(fmSort[0]==='name'?a.name.localeCompare(b.name,undefined,{numeric:true}):a[fmSort[0]]-b[fmSort[0]]));
   const editor=async(name)=>{
     const {text}=await sapi('files.read',{path:join(name)});
-    set(title(join(name))+`<textarea id="editor" spellcheck="false" aria-label="File content" style="height:62vh;font:13px ui-monospace,monospace" ${w?'':'readonly'}></textarea><div class="row">${w?'<button data-do="save">Save</button>':''}<button class="ghost" data-do="close">Close</button></div>`,
+    set(title(join(name))+`<div class="code"><pre id="hl" aria-hidden="true"></pre><textarea id="editor" wrap="off" spellcheck="false" aria-label="File content" ${w?'':'readonly'}></textarea></div><div class="row">${w?'<button data-do="save">Save</button>':''}<button class="ghost" data-do="close">Close</button></div>`,
       {save:async()=>{await sapi('files.save',{path:join(name),text:$('editor').value});toast('Saved.')},close:draw});
-    $('editor').value=text;
+    const ed=$('editor'),hl=$('hl');ed.value=text;
+    const sync=()=>{hl.scrollTop=ed.scrollTop;hl.scrollLeft=ed.scrollLeft};
+    const color=()=>{const on=ed.value.length<100000;ed.parentElement.classList.toggle('on',on);hl.innerHTML=on?paintCode(ed.value,name):'';sync()};
+    ed.oninput=color;ed.onscroll=sync;color();
   };
   const closeMenu=()=>$('fmMenu')?.remove();
   const selection=()=>{
@@ -538,9 +554,14 @@ pages.files=async(alive)=>{
   };
   const archive=async(names,format)=>{toast('Compressing...');await sapi('files.compress',{path:dir,names,format});draw();toast('Archive created.')};
   const target=(i)=>items[i].name;
-  set(title('File Manager')+`<div class="card fm"><div class="fm-top"><div class="fm-tools">${w?btn('pickFiles','up','Upload files')+btn('newDir','folder','New folder')+btn('pickTree','tree','Upload folder')+btn('newFile','file','New file'):''}<span id="fmBulk" class="fm-tools" hidden>${btn('bulkMove','move','Move','sep')}${btn('bulkZip','zip','Archive','plain')}${btn('bulkDel','trash','Delete','red')}</span></div><input type="search" id="fmSearch" placeholder="Search files..." aria-label="Search files"></div>
+  set(title('File Manager')+`<div class="card fm"><div class="fm-top"><div class="fm-tools">${w?btn('pickFiles','up','Upload files')+btn('newDir','folder','New folder')+btn('pickTree','tree','Upload folder')+btn('newFile','file','New file'):''}<span id="fmBulk" class="fm-tools" hidden>${btn('bulkMove','move','Move','sep')}${btn('bulkZip','zip','Archive','plain')}${btn('bulkDel','trash','Delete','red')}</span></div><input type="search" id="fmSearch" placeholder="Search files..." aria-label="Search files"><button type="button" class="ghost" data-do="deep">Search inside</button></div>
     <div class="fm-path">/ <button type="button" data-do="go" data-i="0">home</button> / <button type="button" data-do="go" data-i="0">container</button> /${parts.map((x,i)=>` <button type="button" data-do="go" data-i="${i+1}">${esc(x)}</button> /`).join('')}</div>
     <div class="fm-row fm-head" id="fmHead"></div><div id="fmRows"></div></div><input type="file" id="fmFiles" multiple hidden><input type="file" id="fmTree" webkitdirectory hidden>`,{
+    deep:async()=>{
+      const v=await ask('Search inside files',field('q','Text to find','','required minlength="2"'),'Search');if(!v)return;
+      const r=await sapi('files.search',{path:dir,q:v.q});
+      await ask('Results',(r.items.map(x=>`<p><b>${esc(x.path)}:${x.line}</b><br><span class="muted">${esc(x.text)}</span></p>`).join('')||empty('No matches.'))+(r.partial?empty('Showing partial results.'):''),'Close');
+    },
     go:(i)=>{dir=parts.slice(0,i).join('/');draw()},
     open:(i)=>{if(items[i].dir){dir=join(target(i));draw()}else return editor(target(i))},
     sort:(k)=>{fmSort=[k,fmSort[0]===k?-fmSort[1]:1];paint()},
@@ -610,6 +631,19 @@ pages.files=async(alive)=>{
   };
   $('fmFiles').onchange=(e)=>run(()=>send([...e.target.files],(f)=>f.name));
   $('fmTree').onchange=(e)=>run(()=>send([...e.target.files],(f)=>f.webkitRelativePath));
+  const walk=async(entry,base,out)=>{
+    if(entry.isFile)return void out.push([await new Promise((ok,no)=>entry.file(ok,no)),base+entry.name]);
+    const reader=entry.createReader();
+    for(;;){const part=await new Promise((ok,no)=>reader.readEntries(ok,no));if(!part.length)break;for(const e of part)await walk(e,base+entry.name+'/',out)}
+  };
+  const zone=document.querySelector('.card.fm');
+  zone.ondragover=(e)=>{e.preventDefault();zone.style.outline='2px dashed #3b82f6'};
+  zone.ondragleave=(e)=>{if(!zone.contains(e.relatedTarget))zone.style.outline=''};
+  zone.ondrop=(e)=>{
+    e.preventDefault();zone.style.outline='';
+    const entries=[...e.dataTransfer.items].map(i=>i.webkitGetAsEntry?.()).filter(Boolean);
+    run(async()=>{const out=[];for(const en of entries)await walk(en,'',out);const names=new Map(out);await send([...names.keys()],(f)=>names.get(f))});
+  };
 };
 
 pages.startup=async(alive)=>{
@@ -639,7 +673,7 @@ pages.network=async()=>{
 };
 pages.metrics=async(alive)=>{
   const load=async()=>{const {points}=await sapi('metrics');if(!alive())return;const l=points.at(-1);
-    set(title('Metrics','','Last samples, updated every few seconds.')+(l&&Date.now()-l.time<60000?`<div class="two" style="margin-bottom:16px">${spark(points,'cpu','CPU load')}${spark(points,'mem','Memory','#22c55e')}</div><div class="grid">${[['Memory',l.memText,'memory'],['Network in / out',l.net,'network'],['Disk read / write',l.disk,'files']].map(([n,v,ic])=>`<div class="card stat">${tile(ic)}<b>${esc(v)}</b><span class="muted">${n}</span></div>`).join('')}</div>`:`<div class="card">${none('No live data. Start the server and wait a few seconds.','metrics')}</div>`))};
+    set(title('Metrics','','Last samples, updated every few seconds.')+(l&&Date.now()-l.time<60000?`<div class="two" style="margin-bottom:16px">${spark(points,'cpu','CPU load')}${spark(points,'mem','Memory','#22c55e')}${spark(netRates(points),'in','Network in','#a855f7',speed,1)}${spark(netRates(points),'out','Network out','#f97316',speed,1)}</div><div class="grid">${[['Memory',l.memText,'memory'],['Network in / out',l.net,'network'],['Disk read / write',l.disk,'files']].map(([n,v,ic])=>`<div class="card stat">${tile(ic)}<b>${esc(v)}</b><span class="muted">${n}</span></div>`).join('')}</div>`:`<div class="card">${none('No live data. Start the server and wait a few seconds.','metrics')}</div>`))};
   await load();if(!alive())return;const t=setInterval(()=>run(load),10000);cleanup.push(()=>clearInterval(t));
 };
 pages.schedules=async(alive)=>{
@@ -651,10 +685,10 @@ pages.schedules=async(alive)=>{
 pages.backups=async(alive)=>{
   const d=await sapi('backups.list');if(!alive())return;
   set(title('Backups',`<button class="ghost" data-do="auto">${icon('settings')}Automatic</button><button data-do="make">${icon('plus')}Create backup</button>`,(d.every?'Automatic every '+d.every+' hours':'Automatic backups are off')+', keeping '+d.keep+'. node_modules is not included.')+
-  table(d.items.map((b,i)=>`<div class="line"><div class="main">${tile('backups')}<div>${esc(b.name)}<br><span class="muted">${size(b.size)}</span></div></div><span class="row">${current.perms.includes('files.read')?`<a class="btn icon" href="/api/backup?id=${current.id}&name=${encodeURIComponent(b.name)}" title="Download" aria-label="Download">${icon('download')}</a>`:''}<button class="ghost" data-do="restore" data-i="${i}">Restore</button>${iconBtn('del',i,'trash','Delete','danger')}</span></div>`).join(''),'No backups yet.','backups'),
+  table(d.items.map((b,i)=>`<div class="line"><div class="main">${tile('backups')}<div>${esc(b.name)}<br><span class="muted">${size(b.size)}</span></div></div><span class="row">${current.perms.includes('files.read')?`<a class="btn icon" href="/api/backup?id=${current.id}&name=${encodeURIComponent(b.name)}" title="Download" aria-label="Download">${icon('download')}</a>`:''}<button class="ghost" data-do="verify" data-i="${i}">Test restore</button><button class="ghost" data-do="restore" data-i="${i}">Restore</button>${iconBtn('del',i,'trash','Delete','danger')}</span></div>`).join(''),'No backups yet.','backups'),
   {make:async()=>{toast('Creating backup...');await sapi('backups.create');draw();toast('Backup created.')},
    auto:async()=>{const v=await ask('Automatic backups',field('every','Every (hours, 0 = off)',d.every,'type="number" min="0" max="720"')+field('keep','Backups to keep',d.keep,'type="number" min="1" max="30"'));if(v){await sapi('backups.settings',v);draw()}},
-   restore:async(i)=>{if(await sure('Restore this backup? The server stops and all current files are replaced.','Restore')){await sapi('backups.restore',{name:d.items[i].name});toast('Restored.')}},
+   verify:async(i)=>{toast('Testing...');await sapi('backups.verify',{name:d.items[i].name});toast('This backup restores correctly.')},restore:async(i)=>{if(await sure('Restore this backup? The server stops and all current files are replaced.','Restore')){await sapi('backups.restore',{name:d.items[i].name});toast('Restored.')}},
    del:async(i)=>{if(await sure('Delete this backup?','Delete')){await sapi('backups.delete',{name:d.items[i].name});draw()}}});
 };
 pages['server-users']=async(alive)=>{
@@ -1410,14 +1444,14 @@ pages.nodes=async(alive)=>{
   await nodesPage(alive);if(!alive()||!me.admin)return;
   const r=await api('admin.remote');if(!alive())return;
   const rows=r.items.map(x=>{const n=r.nodes.find(n=>n.id===x.node);return `<div class="row"><b>${esc(x.name)}</b><span class="muted">${esc(n?n.name+(n.online?'':' (offline)'):'deleted node')} · :${x.port} · ${esc(x.state)} → ${esc(x.want)}</span>${['start','stop','console','files','delete'].map(a=>`<button type="button" class="ghost" data-remote="${x.id}" data-a="${a}">${a}</button>`).join('')}</div>`}).join('');
-  $('main').insertAdjacentHTML('beforeend',`<div class="card"><h2>Servers on nodes</h2>${rows||'<p class="muted">None yet.</p>'}<button type="button" class="ghost" id="remoteRefresh">Refresh status</button></div><form class="card" id="remoteCon" hidden><h2>Console</h2><pre id="remoteOut" style="max-height:360px;overflow:auto;white-space:pre-wrap"></pre><div class="row"><input name="text" placeholder="Command" autocomplete="off"><button>Send</button></div></form><div class="card" id="remoteFm" hidden><h2>Files and backups</h2><label>Path or backup name<input id="fmPath" autocomplete="off"></label><label>Content<textarea id="fmText" rows="12"></textarea></label><div class="row">${['list','read','save','remove','backup','backups','restore'].map(o=>`<button type="button" class="ghost" data-op="${o}">${o}</button>`).join('')}</div><pre id="fmOut" style="max-height:300px;overflow:auto;white-space:pre-wrap"></pre></div><form class="card" id="remoteAdd"><h2>New server on a node</h2>${field('name','Name','','required maxlength="40"')}${select('node','Node',r.nodes.map(n=>[n.id,n.name]),'')}${select('template','Template',r.templates,'')}${field('memory','Memory (MB)','1024','type="number"')}${field('cpu','CPU (%)','100','type="number"')}${field('port','Port','25565','type="number"')}${field('git','Git address (optional)','')}<div class="row"><button>Create</button></div></form>`);
+  $('main').insertAdjacentHTML('beforeend',`<div class="card"><h2>Servers on nodes</h2>${rows||'<p class="muted">None yet.</p>'}<button type="button" class="ghost" id="remoteRefresh">Refresh status</button></div><form class="card" id="remoteCon" hidden><h2>Console</h2><pre id="remoteOut" style="max-height:360px;overflow:auto;white-space:pre-wrap"></pre><div class="row"><input name="text" placeholder="Command" autocomplete="off"><button>Send</button></div></form><div class="card" id="remoteFm" hidden><h2>Files and backups</h2><label>Path or backup name<input id="fmPath" autocomplete="off"></label><label>Content (for move: the new path)<textarea id="fmText" rows="12"></textarea></label><div class="row">${['list','read','save','remove','mkdir','move','get','extract','backup','backups','restore'].map(o=>`<button type="button" class="ghost" data-op="${o}">${o}</button>`).join('')}</div><label>Upload a file to the path above (up to 2 GB)<input type="file" id="fmUp"></label><div class="row"><select id="mvTo">${r.nodes.map(n=>`<option value="${n.id}">${esc(n.name)}</option>`).join('')}</select><button type="button" class="ghost" id="mvGo">Move server to this node</button></div><pre id="fmOut" style="max-height:300px;overflow:auto;white-space:pre-wrap"></pre></div><form class="card" id="remoteAdd"><h2>New server on a node</h2>${field('name','Name','','required maxlength="40"')}${select('node','Node',[['auto','Automatic (best node)'],...r.nodes.map(n=>[n.id,n.name])],'auto')}${select('template','Template',r.templates,'')}${field('memory','Memory (MB)','1024','type="number"')}${field('cpu','CPU (%)','100','type="number"')}${field('port','Port','25565','type="number"')}${field('git','Git address (optional)','')}<div class="row"><button>Create</button></div></form>`);
   $('remoteRefresh').onclick=()=>draw();
   document.querySelectorAll('[data-remote]').forEach(b=>b.onclick=()=>run(async()=>{if(b.dataset.a==='console'){
       const box=$('remoteCon'),out=$('remoteOut'),id=b.dataset.remote;box.hidden=false;box.dataset.id=id;out.textContent='Loading...';
       while(box.isConnected&&box.dataset.id===id){
         const o=await api('admin.remote.output',{id}).catch(()=>null);
         if(o&&box.dataset.id===id&&out.textContent!==o.log){out.textContent=o.log;out.scrollTop=out.scrollHeight}
-        await new Promise(ok=>setTimeout(ok,3000));
+        await new Promise(ok=>setTimeout(ok,1000));
       }
       return;
     }
@@ -1426,14 +1460,16 @@ pages.nodes=async(alive)=>{
   document.querySelectorAll('[data-op]').forEach(b=>b.onclick=()=>run(async()=>{
     const box=$('remoteFm'),out=$('fmOut'),id=box.dataset.id,op=b.dataset.op;
     if((op==='remove'||op==='restore')&&!confirm(op+' '+$('fmPath').value+'?'))return;
-    const {n}=await api('admin.remote.op',{id,op,path:$('fmPath').value,text:op==='save'?$('fmText').value:''});
+    const {n,blob}=await api('admin.remote.op',{id,op,path:$('fmPath').value,text:op==='save'||op==='move'?$('fmText').value:''});
     out.textContent='Waiting for the node...';
     for(let i=0;i<100&&box.isConnected&&box.dataset.id===id;i++){
       await new Promise(ok=>setTimeout(ok,2000));
       const r=(await api('admin.remote.output',{id}).catch(()=>null))?.result;
-      if(r&&r.n>=n&&box.dataset.id===id){if(op==='read'&&r.ok){$('fmText').value=r.out;out.textContent='Loaded.'}else out.textContent=r.out||'(empty)';break}
+      if(r&&r.n>=n&&box.dataset.id===id){if(op==='read'&&r.ok){$('fmText').value=r.out;out.textContent='Loaded.'}else out.textContent=r.out||'(empty)';if(op==='get'&&r.ok)location.href='/api/node-download?blob='+blob;break}
     }
   }));
+  $('fmUp').onchange=(e)=>run(async()=>{const f=e.target.files[0];if(!f)return;toast('Uploading...');await http(`/api/node-upload?id=${$('remoteFm').dataset.id}&path=${encodeURIComponent($('fmPath').value||f.name)}`,f,true);toast('Sent. The node will fetch it shortly.')});
+  $('mvGo').onclick=()=>run(async()=>{await api('admin.remote.move',{id:$('remoteFm').dataset.id,to:$('mvTo').value});toast('Moving. Refresh status to follow.')});
   onForm('remoteCon',async(d,f)=>{await api('admin.remote.send',{id:f.dataset.id,text:d.text});f.reset()});
   onForm('remoteAdd',async(d)=>{await api('admin.remote.add',d);draw()});
 };

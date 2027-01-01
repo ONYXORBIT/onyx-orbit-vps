@@ -14,7 +14,18 @@ cat > /usr/local/bin/onyx-node <<'AGENT'
 mem() { awk -v k="$1:" '$1==k{printf "%.0f", $2*1024}' /proc/meminfo; }
 states='{}' logs='{}' ack='{}' results='{}' fin='{}'
 box() {
-  timeout 300 docker run --rm -i --network none --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --memory 256m -v "$dir:/d" -v "$bk:/b" -w /d alpine:3.20 sh -c "$1" sh "$2"
+  timeout 300 docker run --rm -i --network none --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --memory 256m -v "$dir:/d" -v "$bk:/b" -w /d alpine:3.20 sh -c "$1" sh "${@:2}"
+}
+blob() {
+  local t url="$PANEL/node/blob?id=$2" rc=0
+  t=$(mktemp /var/lib/onyx-node/.blob.XXXXXX) || return 1
+  case $1 in
+    put) curl -fsS -m 3600 -H @/etc/onyx-node.header -o "$t" "$url" && box 'mkdir -p "$(dirname "./$1")" && cat > "./$1" && echo Uploaded.' "$3" < "$t" || rc=1 ;;
+    get) box '[ -f "./$1" ] && cat -- "./$1"' "$3" > "$t" && curl -fsS -m 3600 -H @/etc/onyx-node.header -X POST -T "$t" "$url" >/dev/null && echo Ready. || rc=1 ;;
+    export) box 'tar czf - .' "" > "$t" && curl -fsS -m 3600 -H @/etc/onyx-node.header -X POST -T "$t" "$url" >/dev/null && echo Exported. || rc=1 ;;
+    import) curl -fsS -m 3600 -H @/etc/onyx-node.header -o "$t" "$url" && box 'cat > /b/.import && tar tzf /b/.import >/dev/null && find . -mindepth 1 -delete && tar xzf /b/.import && rm /b/.import && echo Imported.' "" < "$t" || rc=1 ;;
+  esac
+  rm -f "$t"; return $rc
 }
 files() {
   local o n op path out ok f=/var/lib/onyx-node/.$id.res
@@ -29,6 +40,10 @@ files() {
       read) out=$(box '[ -f "./$1" ] && [ "$(wc -c < "./$1")" -le 20000 ] && cat -- "./$1" || { echo "Not a file, or too large."; exit 1; }' "$path" 2>&1) || ok=false ;;
       save) out=$(jq -j .text <<<"$o" | box 'cat > "./$1" && echo Saved.' "$path" 2>&1) || ok=false ;;
       remove) out=$(box 'rm -rf -- "./$1" && echo Removed.' "$path" 2>&1) || ok=false ;;
+      mkdir) out=$(box 'mkdir -- "./$1" && echo Created.' "$path" 2>&1) || ok=false ;;
+      move) out=$(box '[ ! -e "./$2" ] && mv -- "./$1" "./$2" && echo Moved. || { echo "Could not move. Does the target exist?"; exit 1; }' "$path" "$(jq -r .text <<<"$o")" 2>&1) || ok=false ;;
+      extract) out=$(box 'cd "$(dirname "./$1")" && f=$(basename "$1") && case $f in *.zip) unzip -o -q "./$f";; *.tar|*.tar.gz|*.tgz) tar xf "./$f";; *) echo "Not a zip or tar file."; exit 1;; esac && echo Extracted.' "$path" 2>&1) || ok=false ;;
+      put|get|export|import) out=$(blob "$op" "$(jq -r .text <<<"$o")" "$path" 2>&1) || ok=false ;;
       backup) out=$(box 'f=$(date +%Y%m%d-%H%M%S).tar.gz; tar czf "/b/$f" . && echo "$f" && ls -1 /b | sort -r | tail -n +6 | while read x; do rm "/b/$x"; done' "" 2>&1) || ok=false ;;
       backups) out=$(box 'ls -1 /b' "" 2>&1) || ok=false ;;
       restore) out=$(box 'tar tzf "/b/$1" >/dev/null && find . -mindepth 1 -delete && tar xzf "/b/$1" && echo Restored.' "$path" 2>&1) || ok=false ;;
@@ -83,7 +98,7 @@ while true; do
   reply=$(printf '%s\n%s\n%s\n%s\n%s\n%s' "$body" "$states" "$logs" "$ack" "$results" "$fin" | jq -cs '.[0] + {servers: .[1], logs: .[2], ack: .[3], results: .[4], done: .[5]}' | curl -fsS -m 10 -H @/etc/onyx-node.header --data-binary @- "$PANEL/node/heartbeat" || true)
   states='{}' logs='{}' ack='{}' results='{}' fin='{}'
   while read -r s; do apply "$s"; done < <(jq -c '.servers[]?' <<<"$reply")
-  sleep 3
+  sleep 1
 done
 AGENT
 chmod 700 /usr/local/bin/onyx-node

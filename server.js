@@ -113,6 +113,12 @@ async function handle(req, res, url) {
   need(!api.settings().maintenance || who.user.admin || ['/api/a/me', '/api/logout'].includes(p), 'The panel is under maintenance. Try again soon.', 503);
   need(!who.appKey || (req.method === 'POST' && api.appAllows(who.appKey, p.replace('/api/a/', ''))), 'Application keys cannot do this.', 403);
   if (req.method === 'GET') {
+    if (p === '/api/node-download') {
+      need(who.session && who.user.admin, 'Only a full administrator can do this.', 403);
+      const blobs = require('./lib/blobs'), b = blobs.get(q.get('blob'));
+      need(fs.existsSync(blobs.file(b.id)), 'The node has not sent the file yet.', 404);
+      return download(res, fs.openSync(blobs.file(b.id), 'r'), fs.statSync(blobs.file(b.id)).size, b.name);
+    }
     if (p === '/api/console') return consoleStream(req, res, who, q.get('id'));
     if (p === '/api/download') {
       const f = files.openRead(serverFor(who, q.get('id'), 'files.read'), q.get('path'));
@@ -121,7 +127,10 @@ async function handle(req, res, url) {
     if (p === '/api/backup') {
       const s = serverFor(who, q.get('id'), 'backups', 'files.read');
       const file = servers.backupFile(s.id, q.get('name'));
-      return download(res, fs.openSync(file, 'r'), fs.statSync(file).size, q.get('name'));
+      const plain = await require('./lib/vault').open(file);
+      const fd = fs.openSync(plain.file, 'r'), size = fs.fstatSync(fd).size;
+      plain.done();
+      return download(res, fd, size, q.get('name'));
     }
   }
   need(req.method === 'POST', 'Use POST.', 405);
@@ -133,6 +142,17 @@ async function handle(req, res, url) {
     try { password = decodeURIComponent(req.headers['x-password'] || ''); } catch {}
     need(auth.checkPassword(who.user, password), 'Password is wrong.');
     await require('./lib/update').start(req);
+    return send(res, 200, {});
+  }
+  if (p === '/api/node-upload' || p === '/api/node-download') {
+    need(who.session && who.user.admin, 'Only a full administrator can do this.', 403);
+    const blobs = require('./lib/blobs');
+    if (p === '/api/node-download') return need(false, 'Use GET.', 405);
+    const s = require('./db').load('remote').find((x) => x.id === q.get('id')), file = String(q.get('path') || '').replace(/^\/+/, '');
+    need(s && file && file.length < 300 && !/[\r\n\0]/.test(file) && !file.split('/').includes('..'), 'Invalid path.');
+    const id = blobs.make(s.node, 'upload');
+    await blobs.receive(req, id);
+    require('./lib/remote').put(s.id, id, file);
     return send(res, 200, {});
   }
   if (p === '/api/upload') {
@@ -159,6 +179,12 @@ const server = http.createServer((req, res) => {
     if (url.pathname.startsWith('/api/')) return reqCtx.run({ ip: clientIp(req) }, () => handle(req, res, url)).catch(fail);
     if (url.pathname === '/agent.sh') return send(res, 200, fs.readFileSync(path.join(__dirname, 'lib/agent.sh'), 'utf8'), 'text/plain; charset=utf-8');
     if (url.pathname === '/node/heartbeat' && req.method === 'POST') return readBody(req).then((b) => { send(res, 200, { servers: nodes.heartbeat(req, b) }); }).catch(fail);
+    if (url.pathname === '/node/blob') return Promise.resolve().then(async () => {
+      const node = nodes.identify(req), blobs = require('./lib/blobs'), b = blobs.get(url.searchParams.get('id'));
+      need(node && b.node === node.id, 'Not allowed.', 403);
+      if (req.method === 'POST') { await blobs.receive(req, b.id); return send(res, 200, {}); }
+      download(res, fs.openSync(blobs.file(b.id), 'r'), fs.statSync(blobs.file(b.id)).size, 'blob');
+    }).catch(fail);
     if (url.pathname === '/node/join' && req.method === 'POST') return readBody(req).then((b) => send(res, 200, nodes.join(req, b))).catch(fail);
     if (url.pathname.startsWith('/auth/')) return reqCtx.run({ ip: clientIp(req) }, () => oauth.handle(req, res, url, SECURITY)).catch(fail);
     if (url.pathname === '/settings') return send(res, 200, { ...api.settings(), alerts: notices.signin() });

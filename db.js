@@ -23,4 +23,17 @@ if (old.length) {
 }
 const hash = (p, salt) => crypto.scryptSync(p, salt, 64).toString('hex');
 const newId = (bytes = 4) => crypto.randomBytes(bytes).toString('hex');
-module.exports = { DIR, load, save, update, names, hash, newId };
+// Daily copy of the panel's own data. Keeps the last 7.
+async function snapshot() {
+  const dir = path.join(DIR, 'panel-backups'), file = path.join(dir, new Date().toISOString().slice(0, 10) + '.db');
+  if (fs.existsSync(file)) return;
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  await db.backup(file + '.tmp');
+  fs.chmodSync(file + '.tmp', 0o600);
+  const copy = new Database(file + '.tmp'), ok = copy.pragma('integrity_check', { simple: true }) === 'ok';
+  copy.close();
+  if (!ok) throw new Error('Panel backup failed the integrity check.');
+  fs.renameSync(file + '.tmp', file);
+  fs.readdirSync(dir).filter((f) => f.endsWith('.db')).sort().reverse().slice(7).forEach((f) => fs.rmSync(path.join(dir, f)));
+}
+module.exports = { snapshot, DIR, load, save, update, names, hash, newId };
