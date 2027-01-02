@@ -452,15 +452,18 @@ pages.home=async(alive)=>{
   if(!theme.cards){theme.cards='pro';document.body.classList.add('x-cards-pro')}
   const paint=()=>{
     const q=($('find')?.value||'').toLowerCase();
-    const others=store('others')==='1'&&me.servers.some(sv=>sv.owner!==me.email);
-    $('list').innerHTML=me.servers.filter(sv=>(sv.owner!==me.email)===others&&(sv.name+' '+(others?sv.owner:'')).toLowerCase().includes(q)).map(sv=>sv.installing?installCard(sv):['pro','mini'].includes(theme.cards)?proCard(sv,theme.cards):`<a class="server ${sv.want==='running'?'up':''}" href="#console" data-id="${sv.id}"><div class="main row">${tile('server')}<div><b style="font-size:15px">${esc(sv.name)}</b> ${status(sv)}<br><span class="muted">${esc(sv.description||sv.template)}${sv.ports.length?' · :'+sv.ports[0]:''}</span></div></div><div class="m-cpu">${meter('CPU',(sv.live?sv.live.cpu.toFixed(1):'0')+'% / '+sv.cpu+'%',sv.live?sv.live.cpu/sv.cpu*100:0)}</div><div class="m-mem">${meter('Memory',sv.live?sv.live.memText:'0 / '+sv.memory+' MB',sv.live?.mem)}</div><div class="m-net"><span class="muted">Network</span><br><b>${esc(sv.live?.net||'-')}</b></div><div class="x m-addr"><span class="muted">Address</span><br><b>${sv.ports.length?esc(location.hostname+':'+sv.ports[0]):'-'}</b></div><div class="x m-io"><span class="muted">Disk I/O</span><br><b>${esc(sv.live?.disk||'-')}</b></div></a>`).join('')||`<div class="card">${none('No servers yet.','server')}</div>`;
+    const others=store('others')==='1'&&(me.admin||me.servers.some(sv=>sv.owner!==me.email));
+    const want=$('stf')?.value,stateOf=(sv)=>sv.want!=='running'?'Offline':sv.live?'Online':'Starting';
+    $('list').innerHTML=me.servers.filter(sv=>(!want||stateOf(sv)===want)&&(sv.owner!==me.email)===others&&(sv.name+' '+(others?sv.owner:'')).toLowerCase().includes(q)).map(sv=>sv.installing?installCard(sv):['pro','mini'].includes(theme.cards)?proCard(sv,theme.cards):`<a class="server ${sv.want==='running'?'up':''}" href="#console" data-id="${sv.id}"><div class="main row">${tile('server')}<div><b style="font-size:15px">${esc(sv.name)}</b> ${status(sv)}<br><span class="muted">${esc(sv.description||sv.template)}${sv.ports.length?' · :'+sv.ports[0]:''}</span></div></div><div class="m-cpu">${meter('CPU',(sv.live?sv.live.cpu.toFixed(1):'0')+'% / '+sv.cpu+'%',sv.live?sv.live.cpu/sv.cpu*100:0)}</div><div class="m-mem">${meter('Memory',sv.live?sv.live.memText:'0 / '+sv.memory+' MB',sv.live?.mem)}</div><div class="m-net"><span class="muted">Network</span><br><b>${esc(sv.live?.net||'-')}</b></div><div class="x m-addr"><span class="muted">Address</span><br><b>${sv.ports.length?esc(location.hostname+':'+sv.ports[0]):'-'}</b></div><div class="x m-io"><span class="muted">Disk I/O</span><br><b>${esc(sv.live?.disk||'-')}</b></div></a>`).join('')||`<div class="card">${none('No servers yet.','server')}</div>`;
     groupServers();
     if(others)$('list').querySelectorAll('[data-id]').forEach(a=>a.insertAdjacentHTML('beforeend',`<small class="muted" style="grid-column:1/-1;overflow-wrap:anywhere">${esc(me.servers.find(x=>x.id===a.dataset.id).owner)}</small>`));
     $('list').querySelectorAll('[data-id]').forEach(a=>a.onclick=(e)=>{e.preventDefault();const sv=me.servers.find(x=>x.id===a.dataset.id);if(sv.installing)return toast('Still installing.');openServer(sv)});
   };
   const on=store('others')==='1',has=me.servers.some(sv=>sv.owner!==me.email);
-  set(title(on&&has?"Others' servers":'Your servers',(has?`<label class="row" style="margin:0"><input type="checkbox" id="others" ${on?'checked':''}> Show others' servers</label>`:'')+finder,on&&has?'Servers owned by other people that you can access.':'Servers you own.')+'<div id="list"></div>');
-  if(has)$('others').onchange=(e)=>{store('others',e.target.checked?'1':'0');draw()};
+  const all=has||me.admin;
+  set(`<header class="cc"><div><span class="cc-tag">● CONTROL CENTER</span><h1>${on&&all?"Others' servers":'Your servers'}</h1><p>${on&&all?'Servers owned by other people that you can access.':'Servers you own.'}</p></div><div class="cc-tools">${all?`<label class="cc-sw">Show others' servers<input type="checkbox" class="sw" id="others" ${on?'checked':''}></label>`:''}${finder}<select id="stf" aria-label="Status"><option value="">All</option><option>Online</option><option>Starting</option><option>Offline</option></select>${me.admin?`<a class="cc-btn" href="/admin#users" title="Users">${icon('users')}</a>`:''}</div></header><div id="list"></div>`);
+  if(all)$('others').onchange=(e)=>{store('others',e.target.checked?'1':'0');draw()};
+  $('stf').onchange=paint;
   $('find').oninput=paint;paint();
   const t=setInterval(()=>run(async()=>{await refresh();if(alive())paint()}),8000);cleanup.push(()=>clearInterval(t));
 };
@@ -496,14 +499,17 @@ pages.allocations=async(alive)=>{
   const nodes=[{id:'main',name:'Main Node'},...r.nodes],cur=nodes.some(n=>n.id===store('allocNode'))?store('allocNode'):'main';
   const items=a.items.filter(x=>x.node===cur).sort((x,y)=>x.port-y.port);
   $('main').insertAdjacentHTML('beforeend',`<div class="card"><label>Node<select id="alNode">${nodes.map(n=>`<option value="${esc(n.id)}" ${n.id===cur?'selected':''}>${esc(n.name)}</option>`).join('')}</select></label></div>
-  ${me.admin?`<form class="card" id="alForm"><h2>Assign New Allocations</h2><label>IP Address<input name="ip" required value="${esc(items[0]?.ip)}"></label><label>IP Alias<input name="alias" placeholder="alias" value="${esc(items[0]?.alias)}"></label><label>Ports<div id="chips" class="row" style="flex-wrap:wrap"></div><input id="alPort" placeholder="25565 or 25565-25600"></label><p class="muted">Press Enter, comma or space after each port or range.</p><button>Submit</button></form>`:''}
+  ${me.admin?`<form class="card" id="alForm"><h2>Assign New Allocations</h2><label>IP Address<input name="ip" required value="${esc(items[0]?.ip)}"></label><label>IP Alias<input name="alias" placeholder="alias" value="${esc(items[0]?.alias)}"></label><label>Ports<div id="chips" class="row" style="flex-wrap:wrap"></div><input id="alPort" placeholder="25565 or 25565-25600"></label><p class="muted">Type the first port, press Enter, then the last port and press Enter: every port in between is added. For one port, press Submit after it.</p><button>Submit</button></form>`:''}
   <div class="card"><h2>Existing Allocations</h2>${items.length?`<div style="overflow-x:auto"><table style="width:100%"><tr><th>IP Address</th><th>IP Alias</th><th>Port</th><th>Assigned To</th><th></th></tr>${items.map(x=>`<tr><td>${esc(x.ip)}</td><td>${esc(x.alias)}</td><td>${x.port}</td><td>${esc(x.server)||'<span class="muted">Free</span>'}</td><td>${x.server||!me.admin?'':`<button type="button" class="link" data-rm="${x.port}">Delete</button>`}</td></tr>`).join('')}</table></div>`:'<p class="muted">No ports yet.</p>'}</div>`);
   $('alNode').onchange=(e)=>{store('allocNode',e.target.value);draw()};
   document.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>run(async()=>{await api('admin.allocations.remove',{node:cur,port:b.dataset.rm});draw()}));
   if(!me.admin)return;
   const chips=new Set(),input=$('alPort');
   const paint=()=>{$('chips').innerHTML=[...chips].map(c=>`<button type="button" class="ghost" data-chip="${esc(c)}">× ${esc(c)}</button>`).join('');document.querySelectorAll('[data-chip]').forEach(b=>b.onclick=(e)=>{e.preventDefault();chips.delete(b.dataset.chip);paint()})};
-  const take=()=>{for(const p of input.value.split(/[\s,]+/).filter(Boolean))chips.add(p);input.value='';paint()};
+  const take=()=>{for(const p of input.value.split(/[\s,]+/).filter(Boolean)){
+    const last=[...chips].at(-1);
+    if(/^\d+$/.test(p)&&/^\d+$/.test(last||'')&&+p>+last&&p-last<1000){chips.delete(last);chips.add(last+'-'+p)}else chips.add(p)}
+    input.value='';paint()};
   input.onkeydown=(e)=>{if(['Enter',',',' '].includes(e.key)){e.preventDefault();take()}};
   onForm('alForm',async(d)=>{take();await api('admin.allocations.add',{node:cur,ip:d.ip,alias:d.alias,ports:[...chips].join(' ')});toast('Ports added.');draw()});
 };
@@ -1468,9 +1474,25 @@ const updatePanel=()=>{
   })};
 };
 const settingsPage=pages.settings;
+const GMAIL="<svg fill=\"#EA4335\" role=\"img\" viewBox=\"0 0 24 24\" xmlns=\"http://www.w3.org/2000/svg\"><title>Gmail</title><path d=\"M24 5.457v13.909c0 .904-.732 1.636-1.636 1.636h-3.819V11.73L12 16.64l-6.545-4.91v9.273H1.636A1.636 1.636 0 0 1 0 19.366V5.457c0-2.023 2.309-3.178 3.927-1.964L5.455 4.64 12 9.548l6.545-4.91 1.528-1.145C21.69 2.28 24 3.434 24 5.457z\"/></svg>";
+const TABS=[['General','settings'],['Security','shield'],['OAuth','key'],['Mail','logs'],['Advanced','metrics']];
+const tabOf=(c)=>c.id==='gen'||c.id==='site'?'General':c.id==='cap'?'Security':c.id.startsWith('sso-')?'OAuth':c.id==='mail'?'Mail':'Advanced';
 pages.settings=async(alive)=>{
-  await settingsPage(alive);if(alive()&&me.admin)updatePanel();
+  await settingsPage(alive);if(!alive()||!me.admin)return;updatePanel();
+  const cards=[...$('main').querySelectorAll('.card')].filter(c=>!c.parentElement.closest('.card')),box=document.createElement('div');
+  box.className='st';box.innerHTML=`<div class="st-tabs">${TABS.map(([n,i])=>`<button type="button" data-tab="${n}">${icon(i)}${n}</button>`).join('')}</div>`;
+  const two=$('main').querySelector('.two');(two||cards[0]).before(box);
+  for(const c of cards){box.append(c);if(c.id.startsWith('sso-')){c.classList.add('fold','shut');c.querySelector('h2').onclick=()=>c.classList.toggle('shut')}}
+  two?.remove();
+  const head=(c,logo,name,note,on)=>{c.classList.add('brand');c.querySelector('h2').innerHTML=`<span class="blogo">${logo}</span><span class="bname">${name}<small>${note}</small></span><span class="bst ${on?'on':''}">${on?'Enabled':'Off'}</span>`};
+  for(const n of ['discord','google','github']){const c=cards.find(c=>c.id==='sso-'+n),name=n==='github'?'GitHub':n[0].toUpperCase()+n.slice(1);if(c)head(c,BRANDS[n],name,'Sign in with '+name,c.querySelector('[name=on]')?.checked)}
+  const mail=cards.find(c=>c.id==='mail');if(mail)head(mail,GMAIL,'Email (SMTP)','Gmail or any SMTP server',!!mail.querySelector('[name=host]')?.value);
+  for(const i of box.querySelectorAll('input[type=checkbox]'))i.classList.add('sw');
+  const show=(t)=>{store('setTab',t);for(const c of cards)c.hidden=tabOf(c)!==t;box.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===t))};
+  box.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>show(b.dataset.tab));
+  show(TABS.some(([n])=>n===store('setTab'))?store('setTab'):'General');
 };
+document.head.insertAdjacentHTML('beforeend','<style>.st .brand h2{display:flex;align-items:center;gap:14px;margin-bottom:0;padding-bottom:0;border:0}.st .brand:not(.shut) h2{margin-bottom:18px}.st .brand h2::after{float:none}.st .brand:not(.fold) h2::after{content:none}.blogo{display:grid;place-items:center;width:46px;height:46px;border-radius:13px;background:#ffffff0f;border:1px solid var(--line)}.blogo svg{width:24px;height:24px}.bname{display:flex;flex-direction:column;flex:1}.bname small{font-weight:400;font-size:12px;opacity:.6}.bst{font-size:11px;padding:4px 10px;border-radius:99px;background:#ffffff14;opacity:.7}.bst.on{background:#10b98133;color:#34d399;opacity:1}.cc{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:center;padding:22px 24px;margin-bottom:18px;border:1px solid var(--line);border-radius:18px;background:linear-gradient(120deg,#10b98122,#6366f114 45%,transparent);box-shadow:inset 3px 0 #10b981}.cc h1{margin:6px 0 2px}.cc p{margin:0;opacity:.65}.cc-tag{font-size:11px;font-weight:700;letter-spacing:.14em;color:#34d399}.cc-tools{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.cc-tools :is(input:not(.sw),select){width:auto;margin:0}.cc-sw{display:flex;gap:10px;align-items:center;margin:0;text-transform:uppercase;font-size:12px}.cc-btn{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:#10b98133;color:#a7f3d0}.cc-btn svg{width:18px;height:18px}input.sw{appearance:none;flex:none;width:44px;height:24px;padding:0;margin:0;border:0;border-radius:99px;background:#ef4444aa;position:relative;cursor:pointer}input.sw::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:.2s}input.sw:checked{background:#10b981}input.sw:checked::after{left:23px}.st{max-width:860px;width:100%;margin:auto}.st-tabs button{width:auto;margin:0}.st-tabs{display:flex;flex-wrap:wrap;gap:4px;padding:6px;margin-bottom:16px;border:1px solid var(--line);border-radius:16px}.st-tabs button{display:flex;gap:8px;align-items:center;background:none;border:0;box-shadow:none;color:inherit;opacity:.65;border-radius:11px;padding:9px 16px}.st-tabs button svg{width:16px;height:16px}.st-tabs button[aria-selected=true]{opacity:1;color:#fff;background:linear-gradient(120deg,#2563eb,#7c3aed)}.st .card{margin-bottom:14px;border-radius:16px}.fold h2{cursor:pointer;margin-bottom:0}.fold h2::after{content:"⌄";float:right}.fold.shut>:not(h2){display:none!important}.st label:has(>.sw){display:flex;gap:10px;align-items:center}</style>');
 pages.update=async()=>{
   set(title('Software update'));
   if(!me.admin){$('main').insertAdjacentHTML('beforeend','<p class="muted">Only a full administrator can update the panel.</p>');return}
