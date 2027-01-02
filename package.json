@@ -1,1 +1,1 @@
-{ "name": "onyx-orbit", "version": "0.11.0", "private": true, "dependencies": { "better-sqlite3": "11.10.0" }, "engines": { "node": ">=18.15" }, "scripts": { "start": "node server.js", "user": "node make-user.js", "test": "node test/e2e.js" } }
+{ "name": "onyx-orbit", "version": "0.11.1", "private": true, "dependencies": { "better-sqlite3": "11.10.0" }, "engines": { "node": ">=18.15" }, "scripts": { "start": "node server.js", "user": "node make-user.js", "test": "node test/e2e.js" } }

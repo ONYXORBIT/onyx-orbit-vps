@@ -449,13 +449,14 @@ function groupServers(){
 }
 pages.home=async(alive)=>{
   await refresh();if(!alive())return;frame();
+  if(!theme.cards){theme.cards='pro';document.body.classList.add('x-cards-pro')}
   const paint=()=>{
     const q=($('find')?.value||'').toLowerCase();
     const others=store('others')==='1'&&me.servers.some(sv=>sv.owner!==me.email);
-    $('list').innerHTML=me.servers.filter(sv=>(sv.owner!==me.email)===others&&(sv.name+' '+(others?sv.owner:'')).toLowerCase().includes(q)).map(sv=>['pro','mini'].includes(theme.cards)?proCard(sv,theme.cards):`<a class="server ${sv.want==='running'?'up':''}" href="#console" data-id="${sv.id}"><div class="main row">${tile('server')}<div><b style="font-size:15px">${esc(sv.name)}</b> ${status(sv)}<br><span class="muted">${esc(sv.description||sv.template)}${sv.ports.length?' · :'+sv.ports[0]:''}</span></div></div><div class="m-cpu">${meter('CPU',(sv.live?sv.live.cpu.toFixed(1):'0')+'% / '+sv.cpu+'%',sv.live?sv.live.cpu/sv.cpu*100:0)}</div><div class="m-mem">${meter('Memory',sv.live?sv.live.memText:'0 / '+sv.memory+' MB',sv.live?.mem)}</div><div class="m-net"><span class="muted">Network</span><br><b>${esc(sv.live?.net||'-')}</b></div><div class="x m-addr"><span class="muted">Address</span><br><b>${sv.ports.length?esc(location.hostname+':'+sv.ports[0]):'-'}</b></div><div class="x m-io"><span class="muted">Disk I/O</span><br><b>${esc(sv.live?.disk||'-')}</b></div></a>`).join('')||`<div class="card">${none('No servers yet.','server')}</div>`;
+    $('list').innerHTML=me.servers.filter(sv=>(sv.owner!==me.email)===others&&(sv.name+' '+(others?sv.owner:'')).toLowerCase().includes(q)).map(sv=>sv.installing?installCard(sv):['pro','mini'].includes(theme.cards)?proCard(sv,theme.cards):`<a class="server ${sv.want==='running'?'up':''}" href="#console" data-id="${sv.id}"><div class="main row">${tile('server')}<div><b style="font-size:15px">${esc(sv.name)}</b> ${status(sv)}<br><span class="muted">${esc(sv.description||sv.template)}${sv.ports.length?' · :'+sv.ports[0]:''}</span></div></div><div class="m-cpu">${meter('CPU',(sv.live?sv.live.cpu.toFixed(1):'0')+'% / '+sv.cpu+'%',sv.live?sv.live.cpu/sv.cpu*100:0)}</div><div class="m-mem">${meter('Memory',sv.live?sv.live.memText:'0 / '+sv.memory+' MB',sv.live?.mem)}</div><div class="m-net"><span class="muted">Network</span><br><b>${esc(sv.live?.net||'-')}</b></div><div class="x m-addr"><span class="muted">Address</span><br><b>${sv.ports.length?esc(location.hostname+':'+sv.ports[0]):'-'}</b></div><div class="x m-io"><span class="muted">Disk I/O</span><br><b>${esc(sv.live?.disk||'-')}</b></div></a>`).join('')||`<div class="card">${none('No servers yet.','server')}</div>`;
     groupServers();
     if(others)$('list').querySelectorAll('[data-id]').forEach(a=>a.insertAdjacentHTML('beforeend',`<small class="muted" style="grid-column:1/-1;overflow-wrap:anywhere">${esc(me.servers.find(x=>x.id===a.dataset.id).owner)}</small>`));
-    $('list').querySelectorAll('[data-id]').forEach(a=>a.onclick=(e)=>{e.preventDefault();openServer(me.servers.find(x=>x.id===a.dataset.id))});
+    $('list').querySelectorAll('[data-id]').forEach(a=>a.onclick=(e)=>{e.preventDefault();const sv=me.servers.find(x=>x.id===a.dataset.id);if(sv.installing)return toast('Still installing.');openServer(sv)});
   };
   const on=store('others')==='1',has=me.servers.some(sv=>sv.owner!==me.email);
   set(title(on&&has?"Others' servers":'Your servers',(has?`<label class="row" style="margin:0"><input type="checkbox" id="others" ${on?'checked':''}> Show others' servers</label>`:'')+finder,on&&has?'Servers owned by other people that you can access.':'Servers you own.')+'<div id="list"></div>');
@@ -479,8 +480,6 @@ const paintCode=(text,name)=>{
   return out+esc(text.slice(last))+'\n';
 };
 document.head.insertAdjacentHTML('beforeend','<style>.code{position:relative;height:62vh;direction:ltr;text-align:left}.code>*{position:absolute;inset:0;width:100%;height:100%;margin:0!important;padding:12px!important;border:1px solid var(--line)!important;border-radius:10px!important;font:13px/1.5 ui-monospace,monospace!important;letter-spacing:0!important;white-space:pre!important;overflow:auto;tab-size:4;box-sizing:border-box}.code pre{overflow:hidden;pointer-events:none}.code.on textarea{color:transparent!important;caret-color:#fff;background:transparent!important}.code i{font-style:normal}.tc{color:#6b7280}.ts{color:#86efac}.tn{color:#fdba74}.tk{color:#93c5fd}</style>');
-const wait=(ms)=>new Promise(ok=>setTimeout(ok,ms));
-const installing=(name)=>{const d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:99;display:grid;place-items:center;background:#000c';d.innerHTML=`<div class="card" style="min-width:290px;text-align:center"><h2>${esc(name)}</h2><p style="color:#f59e0b">! Installing...</p></div>`;document.body.append(d);return d};
 pages.move=async(alive)=>{
   set(title('Move servers'));
   if(!me.admin){$('main').insertAdjacentHTML('beforeend','<p class="muted">Only a full administrator can move servers.</p>');return}
@@ -955,22 +954,14 @@ function serverForm(d){
       if(x){await api('admin.servers.limits',{id:x.id,...v});await refresh();toast('Saved. Restart to apply.');return leave()}
       v.ports=[port,extra].filter(Boolean).join(',');v.env=Object.fromEntries([...f.querySelectorAll('[data-env]')].map(i=>[i.dataset.env,i.value]));
       const {node,...local}=v,again=btn.value==='again',done=()=>{if(again){f.name.value='';f.port.value='';f.extra.value='';f.name.focus()}};
-      const screen=installing(v.name);
-      try{
-        if(node==='main'){
-          const {id}=await api('admin.servers.create',local);await refresh();
-          if(boot)try{await api('power',{id,action:'start'})}catch(err){toast('Created, but it did not start: '+err.message,true)}
-          await wait(4000);done();
-          if(!again){const sv=servers.find(s=>s.id===id);if(sv)openServer(sv);else leave()}
-        }else{
-          await api('admin.remote.add',{node,name:v.name,template:v.template,memory:v.memory,cpu:v.cpu,port});
-          const made=(await api('admin.remote')).items.at(-1);
-          if(boot)await api('admin.remote.power',{id:made.id,action:'start'});
-          let state='';for(let i=0;i<40&&boot&&state!=='running';i++){await wait(3000);state=(await api('admin.remote')).items.find(s=>s.id===made.id)?.state}
-          if(boot&&state!=='running')toast('Still installing. Check the Nodes page.',true);
-          done();if(!again)location.hash='nodes';
-        }
-      }finally{screen.remove()}
+      if(node==='main'){
+        await api('admin.servers.create',{...local,boot:boot?'1':''});await refresh();toast('Server created.');
+        done();if(!again)leave();
+      }else{
+        await api('admin.remote.add',{node,name:v.name,template:v.template,memory:v.memory,cpu:v.cpu,port});
+        if(boot){const made=(await api('admin.remote')).items.at(-1);await api('admin.remote.power',{id:made.id,action:'start'})}
+        toast('Server created.');done();if(!again)location.hash='nodes';
+      }
     }finally{btn.disabled=false}})};
 }
 pages.templates=async(alive)=>{
@@ -1383,6 +1374,7 @@ SHAPES.cards[1].mini='Simple grid';
 const PRO_NAMES={node:'node.js generic',python:'Python Bot',minecraft:'Minecraft Paper',teamspeak:'TeamSpeak 3',mumble:'Mumble'};
 const trail={};
 const proSpark=(v,color)=>`<svg viewBox="0 0 60 20" width="100%" height="20" aria-hidden="true">${v.length<2?`<circle cx="30" cy="12" r="1.6" fill="${color}"/>`:`<polyline fill="none" stroke="${color}" stroke-width="1.4" points="${v.map((y,i)=>`${(i/(v.length-1))*58+1},${18-Math.min(100,y)*.16}`).join(' ')}"/>`}</svg>`;
+const installCard=(sv)=>`<a class="pro" href="#home" data-id="${sv.id}" style="min-height:150px"><div class="phead"><b>${esc(sv.name)}</b></div><p style="text-align:center;margin-top:36px"><span class="ptag" style="color:#f59e0b">! Installing</span></p></a>`;
 function proCard(sv,look){
   const l=sv.live,run=sv.want==='running',used=sv.diskUsed||0;
   const cpu=l?l.cpu:0,mem=l?l.mem:0,disk=sv.disk?used/sv.disk*100:0;
