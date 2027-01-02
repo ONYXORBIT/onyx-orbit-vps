@@ -362,7 +362,7 @@ const myFace=()=>me.photo?`<span class="avatar" style="overflow:hidden"><img src
 const AREAS={
   home:[['',[['home','Servers','home']]],['Account',[['profile','Profile','user'],['security','Security','lock'],['api-keys','API keys','key'],['api-docs','API docs','logs'],['notifications','Notifications','bell'],['tickets','Support','ticket']]]],
   server:[['Control',[['console','Console','console','console'],['files','Files','files','files.read'],['startup','Startup','startup','startup'],['network','Network','network','network'],['metrics','Metrics','metrics','metrics']]],['Management',[['databases','Databases','box','databases'],['sftp','SFTP','key','settings'],['schedules','Schedules','schedules','schedules'],['backups','Backups','backups','backups']]],['Administration',[['server-users','Users','users','users'],['server-settings','Settings','settings','settings'],['activity','Activity','activity','activity']]]],
-  admin:[['',[['dashboard','Dashboard','grid','dashboard'],['settings','Settings','settings','dashboard']]],['Administration',[['appearance','Designify','paint','appearance'],['alerts','Alerts','alert','alerts'],['monitoring','Monitoring','metrics','dashboard'],['app-api','Application API','key','dashboard'],['logs','Activity log','logs','logs'],['webhooks','Webhooks','hook','webhooks']]],['Management',[['locations','Locations','network','dashboard'],['nodes','Nodes','server','dashboard'],['servers','Servers','server','servers'],['mounts','Mounts','files','servers'],['users','Users','users','users'],['roles','Roles','shield','users']]],['Service management',[['templates','Nests','box','templates'],['update','Software update','backups','dashboard']]]]
+  admin:[['',[['dashboard','Dashboard','grid','dashboard'],['settings','Settings','settings','dashboard']]],['Administration',[['appearance','Designify','paint','appearance'],['alerts','Alerts','alert','alerts'],['monitoring','Monitoring','metrics','dashboard'],['app-api','Application API','key','dashboard'],['logs','Activity log','logs','logs'],['webhooks','Webhooks','hook','webhooks']]],['Management',[['locations','Locations','network','dashboard'],['nodes','Nodes','server','dashboard'],['servers','Servers','server','servers'],['move','Move servers','network','dashboard'],['allocations','Allocations','network','dashboard'],['mounts','Mounts','files','servers'],['users','Users','users','users'],['roles','Roles','shield','users']]],['Service management',[['templates','Nests','box','templates'],['update','Software update','backups','dashboard']]]]
 };
 const pages={};
 const route=()=>location.hash.slice(1)||(ADMIN?'dashboard':'home');
@@ -479,6 +479,35 @@ const paintCode=(text,name)=>{
   return out+esc(text.slice(last))+'\n';
 };
 document.head.insertAdjacentHTML('beforeend','<style>.code{position:relative;height:62vh;direction:ltr;text-align:left}.code>*{position:absolute;inset:0;width:100%;height:100%;margin:0!important;padding:12px!important;border:1px solid var(--line)!important;border-radius:10px!important;font:13px/1.5 ui-monospace,monospace!important;letter-spacing:0!important;white-space:pre!important;overflow:auto;tab-size:4;box-sizing:border-box}.code pre{overflow:hidden;pointer-events:none}.code.on textarea{color:transparent!important;caret-color:#fff;background:transparent!important}.code i{font-style:normal}.tc{color:#6b7280}.ts{color:#86efac}.tn{color:#fdba74}.tk{color:#93c5fd}</style>');
+const wait=(ms)=>new Promise(ok=>setTimeout(ok,ms));
+const installing=(name)=>{const d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:99;display:grid;place-items:center;background:#000c';d.innerHTML=`<div class="card" style="min-width:290px;text-align:center"><h2>${esc(name)}</h2><p style="color:#f59e0b">! Installing...</p></div>`;document.body.append(d);return d};
+pages.move=async(alive)=>{
+  set(title('Move servers'));
+  if(!me.admin){$('main').insertAdjacentHTML('beforeend','<p class="muted">Only a full administrator can move servers.</p>');return}
+  const r=await api('admin.remote');if(!alive())return;
+  const node=(id)=>r.nodes.find(n=>n.id===id)?.name||'?',label=(s)=>`${s.name} #${s.id} · ${node(s.node)}`;
+  const rows=(r.moves||[]).map(m=>`<tr><td>${esc(m.name)}</td><td>${esc(node(m.from))} → ${esc(node(m.to))}</td><td>${m.ok?'✅':'❌'}</td><td>${m.secs}s</td></tr>`).join('');
+  $('main').insertAdjacentHTML('beforeend',`<form class="card" id="moveForm"><h2>Move a server</h2><label>Server<input name="server" list="moveList" required placeholder="Type a server name or ID" autocomplete="off"></label><datalist id="moveList">${r.items.map(s=>`<option value="${esc(label(s))}">`).join('')}</datalist><label>To<select name="to" required><option value="">Choose a node</option>${r.nodes.map(n=>`<option value="${esc(n.id)}">${esc(n.name)} · ${r.items.filter(s=>s.node===n.id).length} servers</option>`).join('')}</select></label><p class="muted">Stop the server first. Servers on the Main Node cannot be moved yet.</p><button>Move now</button></form><div class="card"><h2>Recent moves</h2>${rows?`<div style="overflow-x:auto"><table style="width:100%"><tr><th>Server</th><th>From → To</th><th>Status</th><th>Time</th></tr>${rows}</table></div>`:'<p class="muted">None yet.</p>'}<button type="button" class="ghost" id="moveRefresh">Refresh</button></div>`);
+  $('moveRefresh').onclick=()=>draw();
+  onForm('moveForm',async(d)=>{const s=r.items.find(s=>label(s)===d.server);if(!s)return toast('Pick a server from the list.',true);await api('admin.remote.move',{id:s.id,to:d.to});toast('Moving. Refresh to follow.');draw()});
+};
+pages.allocations=async(alive)=>{
+  set(title('Allocations'));
+  const [r,a]=await Promise.all([me.admin?api('admin.remote'):{nodes:[]},api('admin.allocations')]);if(!alive())return;
+  const nodes=[{id:'main',name:'Main Node'},...r.nodes],cur=nodes.some(n=>n.id===store('allocNode'))?store('allocNode'):'main';
+  const items=a.items.filter(x=>x.node===cur).sort((x,y)=>x.port-y.port);
+  $('main').insertAdjacentHTML('beforeend',`<div class="card"><label>Node<select id="alNode">${nodes.map(n=>`<option value="${esc(n.id)}" ${n.id===cur?'selected':''}>${esc(n.name)}</option>`).join('')}</select></label></div>
+  ${me.admin?`<form class="card" id="alForm"><h2>Assign New Allocations</h2><label>IP Address<input name="ip" required value="${esc(items[0]?.ip)}"></label><label>IP Alias<input name="alias" placeholder="alias" value="${esc(items[0]?.alias)}"></label><label>Ports<div id="chips" class="row" style="flex-wrap:wrap"></div><input id="alPort" placeholder="25565 or 25565-25600"></label><p class="muted">Press Enter, comma or space after each port or range.</p><button>Submit</button></form>`:''}
+  <div class="card"><h2>Existing Allocations</h2>${items.length?`<div style="overflow-x:auto"><table style="width:100%"><tr><th>IP Address</th><th>IP Alias</th><th>Port</th><th>Assigned To</th><th></th></tr>${items.map(x=>`<tr><td>${esc(x.ip)}</td><td>${esc(x.alias)}</td><td>${x.port}</td><td>${esc(x.server)||'<span class="muted">Free</span>'}</td><td>${x.server||!me.admin?'':`<button type="button" class="link" data-rm="${x.port}">Delete</button>`}</td></tr>`).join('')}</table></div>`:'<p class="muted">No ports yet.</p>'}</div>`);
+  $('alNode').onchange=(e)=>{store('allocNode',e.target.value);draw()};
+  document.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>run(async()=>{await api('admin.allocations.remove',{node:cur,port:b.dataset.rm});draw()}));
+  if(!me.admin)return;
+  const chips=new Set(),input=$('alPort');
+  const paint=()=>{$('chips').innerHTML=[...chips].map(c=>`<button type="button" class="ghost" data-chip="${esc(c)}">× ${esc(c)}</button>`).join('');document.querySelectorAll('[data-chip]').forEach(b=>b.onclick=(e)=>{e.preventDefault();chips.delete(b.dataset.chip);paint()})};
+  const take=()=>{for(const p of input.value.split(/[\s,]+/).filter(Boolean))chips.add(p);input.value='';paint()};
+  input.onkeydown=(e)=>{if(['Enter',',',' '].includes(e.key)){e.preventDefault();take()}};
+  onForm('alForm',async(d)=>{take();await api('admin.allocations.add',{node:cur,ip:d.ip,alias:d.alias,ports:[...chips].join(' ')});toast('Ports added.');draw()});
+};
 pages.console=async(alive)=>{
   const sv=current,power=sv.perms.includes('power'),metrics=sv.perms.includes('metrics');
   const btn=(a,cls,label)=>`<button class="${cls}" data-do="${a}">${label}</button>`;
@@ -900,7 +929,7 @@ function serverForm(d){
   const typed=async(head,note,ok)=>{const v=await ask(head,`<p class="muted">${note} Type the server name to confirm.</p>`+field('confirm','Server name','','required autocomplete="off"'),ok,'stop');if(v&&v.confirm!==x.name)throw new Error('The name does not match.');return v};
   set(title(x?'Edit Server':'Create Server')+`<form id="sf" class="sf">
   ${box('server','Core Details',field('name','Server Name <em>*</em>',x?.name,'required maxlength="40"')+(x?field('o','Server Owner',x.owner,'disabled'):select('owner','Server Owner <em>*</em>',d.users.map(u=>[u,u]),me.email))+`<label class="wide">Server Description<textarea name="description" rows="2" maxlength="200">${esc(x?.description)}</textarea></label>`+(x?'':'<label class="row"><input type="checkbox" class="switch" name="boot">Start Server when Installed</label>'))}
-  ${x?'':box('network','Allocation Management',field('node','Node','local (this server)','disabled')+field('port','Default Allocation (port)','','type="number" min="1024" max="65535"')+field('extra','Additional Allocation(s)','','placeholder="25566, 25567"'))}
+  ${x?'':box('network','Allocation Management','<label>Node <em>*</em><select name="node" required><option value="">Choose a node</option><option value="main">Main Node</option></select><small class="muted">Other nodes use only name, egg, memory, CPU and port.</small></label>'+'<label>Default Allocation (port) <em>*</em><select name="port" required><option value="">Choose a node first</option></select><small class="muted"><a href="#allocations">Add ports in Allocations</a></small></label>'+field('extra','Additional Allocation(s)','','placeholder="25566, 25567"'))}
   ${box('box','Application Feature Limits',num('databaseLimit','Database Limit',x?.databaseLimit??3,0,'max="20"')+num('backupLimit','Backup Limit',x?.backupLimit??5,1,'max="50"'))}
   ${box('cpu','Resource Management',num('cpu','CPU Limit (%) <em>*</em>',x?.cpu??100,10,'required')+field('cpuset','CPU Pinning',x?.cpuset,'placeholder="0-1,3"')+num('memory','Memory (MB) <em>*</em>',x?.memory??512,128,'required')+num('swap','Swap (MB)',x?.swap??0,0)+num('disk','Disk Space (MB, 0 = no limit)',x?.disk??2048,0))}
   ${x?'':box('startup','Nest Configuration',select('nest','Nest <em>*</em>',nests.map(n=>[n,n]),nests[0])+'<label>Egg <em>*</em><select name="template"></select></label>')}
@@ -918,14 +947,30 @@ function serverForm(d){
     const vars=()=>{const t=d.templates.find(t=>t.id===f.template.value),e=Object.entries(t.env||{});if(f.image)f.image.placeholder=t.image;$('vars').hidden=!e.length;$('vars').querySelector('.pair').innerHTML=e.map(([k,v])=>`<label>${esc(k)}<input data-env="${esc(k)}" value="${esc(v)}"></label>`).join('')};
     const eggs=()=>{f.template.innerHTML=d.templates.filter(t=>t.nest===f.nest.value).map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');vars()};
     f.nest.onchange=eggs;f.template.onchange=vars;eggs();
+    api('admin.allocations').then(a=>{const fill=()=>{const free=a.items.filter(x=>x.node===f.node.value&&!x.server);f.port.innerHTML=`<option value="">${!f.node.value?'Choose a node first':free.length?'Choose a port':'No free ports on this node'}</option>`+free.map(x=>`<option value="${x.port}">${esc(x.alias||x.ip)}:${x.port}</option>`).join('')};f.node.onchange=fill;fill()}).catch(e=>toast(e.message,true));
+    if(me.admin)api('admin.remote').then(r=>f.node.insertAdjacentHTML('beforeend',''+r.nodes.map(n=>`<option value="${esc(n.id)}">${esc(n.name)}</option>`).join(''))).catch(()=>{});
   }
   f.onsubmit=(e)=>{e.preventDefault();const btn=e.submitter,{boot,port,extra,nest,...v}=Object.fromEntries(new FormData(f));
     run(async()=>{btn.disabled=true;try{
       if(x){await api('admin.servers.limits',{id:x.id,...v});await refresh();toast('Saved. Restart to apply.');return leave()}
       v.ports=[port,extra].filter(Boolean).join(',');v.env=Object.fromEntries([...f.querySelectorAll('[data-env]')].map(i=>[i.dataset.env,i.value]));
-      const {id}=await api('admin.servers.create',v);await refresh();toast('Server created.');
-      if(boot)try{await api('power',{id,action:'start'})}catch(err){toast('Created, but it did not start: '+err.message,true)}
-      if(btn.value==='again'){f.name.value='';f.port.value='';f.extra.value='';f.name.focus()}else leave();
+      const {node,...local}=v,again=btn.value==='again',done=()=>{if(again){f.name.value='';f.port.value='';f.extra.value='';f.name.focus()}};
+      const screen=installing(v.name);
+      try{
+        if(node==='main'){
+          const {id}=await api('admin.servers.create',local);await refresh();
+          if(boot)try{await api('power',{id,action:'start'})}catch(err){toast('Created, but it did not start: '+err.message,true)}
+          await wait(4000);done();
+          if(!again){const sv=servers.find(s=>s.id===id);if(sv)openServer(sv);else leave()}
+        }else{
+          await api('admin.remote.add',{node,name:v.name,template:v.template,memory:v.memory,cpu:v.cpu,port});
+          const made=(await api('admin.remote')).items.at(-1);
+          if(boot)await api('admin.remote.power',{id:made.id,action:'start'});
+          let state='';for(let i=0;i<40&&boot&&state!=='running';i++){await wait(3000);state=(await api('admin.remote')).items.find(s=>s.id===made.id)?.state}
+          if(boot&&state!=='running')toast('Still installing. Check the Nodes page.',true);
+          done();if(!again)location.hash='nodes';
+        }
+      }finally{screen.remove()}
     }finally{btn.disabled=false}})};
 }
 pages.templates=async(alive)=>{
@@ -1405,7 +1450,7 @@ pages.profile=async(alive)=>{
   document.querySelector('[name=lang]').onchange=(e)=>{pref('lang',e.target.value);location.reload()};
 };
 
-const AR={Administrator:'مدير',Member:'عضو','At least 10 characters.':'8 حروف على الأقل.','Enable Two-Step':'تفعيل التحقق بخطوتين','Manage Two-Step':'إدارة التحقق بخطوتين','Two-step verification is off for your account.':'التحقق بخطوتين مقفول على حسابك.','Two-step verification is on for your account.':'التحقق بخطوتين شغال على حسابك.','Smart Invert':'عكس الألوان','Admin area':'الإدارة',Servers:'السيرفرات',Account:'الحساب',Profile:'الملف الشخصي',Security:'الأمان','API keys':'مفاتيح API','API docs':'توثيق API',Notifications:'الإشعارات',Support:'الدعم','SSH Keys':'مفاتيح SSH',Dashboard:'لوحة التحكم',Settings:'الإعدادات',Administration:'الإدارة',Management:'التحكم','Service management':'إدارة الخدمات',Alerts:'التنبيهات',Monitoring:'المراقبة','Activity log':'سجل النشاط','Application API':'API التطبيقات',Webhooks:'Webhooks',Users:'المستخدمين',Roles:'الأدوار',Nests:'الأقسام','Software update':'تحديث البرنامج','Profile picture':'صورة البروفايل','Animate Avatar':'تحريك الصورة',Console:'الكونسول',Files:'الملفات',Startup:'التشغيل',Network:'الشبكة',Metrics:'الإحصائيات',Schedules:'الجدولة',Backups:'النسخ الاحتياطية',Activity:'النشاط',Control:'التحكم','Your servers':'سيرفراتك','Everything you have access to.':'كل السيرفرات المتاحة لك.','Back to panel':'رجوع للوحة','All servers':'كل السيرفرات','Account Overview':'نظرة عامة على الحساب',Logout:'تسجيل الخروج','Display Name':'اسم العرض',Name:'الاسم','Save Name':'حفظ الاسم','Update Email Address':'تغيير الإيميل',Email:'الإيميل','Confirm Password':'تأكيد كلمة السر','Update Email':'تحديث الإيميل','Update Password':'تحديث كلمة السر','Current Password':'كلمة السر الحالية','New Password':'كلمة السر الجديدة','Confirm New Password':'تأكيد كلمة السر الجديدة','Theme Selector':'اختيار اللون',Customization:'التخصيص','Panel Language':'لغة اللوحة','Two-Step Verification':'التحقق بخطوتين',Save:'حفظ',Cancel:'إلغاء','Save changes':'حفظ التغييرات','New user':'مستخدم جديد',Online:'شغال',Offline:'مطفي',Starting:'بيشتغل',Start:'تشغيل',Stop:'إيقاف',Restart:'إعادة تشغيل'};
+const AR={Administrator:'مدير',Member:'عضو','At least 10 characters.':'8 حروف على الأقل.','Enable Two-Step':'تفعيل التحقق بخطوتين','Manage Two-Step':'إدارة التحقق بخطوتين','Two-step verification is off for your account.':'التحقق بخطوتين مقفول على حسابك.','Two-step verification is on for your account.':'التحقق بخطوتين شغال على حسابك.','Smart Invert':'عكس الألوان','Admin area':'الإدارة',Servers:'السيرفرات',Account:'الحساب',Profile:'الملف الشخصي',Security:'الأمان','API keys':'مفاتيح API','API docs':'توثيق API',Notifications:'الإشعارات',Support:'الدعم','SSH Keys':'مفاتيح SSH',Dashboard:'لوحة التحكم',Settings:'الإعدادات',Administration:'الإدارة',Management:'التحكم','Service management':'إدارة الخدمات',Alerts:'التنبيهات',Monitoring:'المراقبة','Activity log':'سجل النشاط','Application API':'API التطبيقات',Webhooks:'Webhooks',Users:'المستخدمين',Roles:'الأدوار',Nests:'الأقسام','Software update':'تحديث البرنامج','Move servers':'نقل السيرفرات','Allocations':'البورتات','Move a server':'نقل سيرفر','Move now':'انقل الآن','Recent moves':'آخر عمليات النقل','Choose a node':'اختر النود','Profile picture':'صورة البروفايل','Animate Avatar':'تحريك الصورة',Console:'الكونسول',Files:'الملفات',Startup:'التشغيل',Network:'الشبكة',Metrics:'الإحصائيات',Schedules:'الجدولة',Backups:'النسخ الاحتياطية',Activity:'النشاط',Control:'التحكم','Your servers':'سيرفراتك','Everything you have access to.':'كل السيرفرات المتاحة لك.','Back to panel':'رجوع للوحة','All servers':'كل السيرفرات','Account Overview':'نظرة عامة على الحساب',Logout:'تسجيل الخروج','Display Name':'اسم العرض',Name:'الاسم','Save Name':'حفظ الاسم','Update Email Address':'تغيير الإيميل',Email:'الإيميل','Confirm Password':'تأكيد كلمة السر','Update Email':'تحديث الإيميل','Update Password':'تحديث كلمة السر','Current Password':'كلمة السر الحالية','New Password':'كلمة السر الجديدة','Confirm New Password':'تأكيد كلمة السر الجديدة','Theme Selector':'اختيار اللون',Customization:'التخصيص','Panel Language':'لغة اللوحة','Two-Step Verification':'التحقق بخطوتين',Save:'حفظ',Cancel:'إلغاء','Save changes':'حفظ التغييرات','New user':'مستخدم جديد',Online:'شغال',Offline:'مطفي',Starting:'بيشتغل',Start:'تشغيل',Stop:'إيقاف',Restart:'إعادة تشغيل'};
 if(pref('lang')==='ar'){
   document.documentElement.dir='rtl';document.documentElement.lang='ar';
   const tr=(n)=>{if(n.nodeType===3){const k=n.nodeValue.trim();if(AR[k]&&AR[k]!==k&&!n.parentElement?.closest('.server .main b,.phead b,textarea,pre,code'))n.nodeValue=n.nodeValue.replace(k,AR[k])}else n.childNodes.forEach(tr)};
